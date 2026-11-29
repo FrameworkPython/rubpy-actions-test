@@ -4300,54 +4300,128 @@ async def handle_text(update):
         return
 
 
+
+
 if __name__ == "__main__":
     uvloop.install()
+
+    async def run_bot():
+        update_task = None
+
+        try:
+            await bot.start()
+
+            logger.info("ربات دُنیتو راه‌اندازی شد")
+            logger.info(
+                "وضعیت اولیه: %s",
+                "فعال" if IS_BOT_ACTIVE else "متوقف"
+            )
+            logger.info("شناسه ادمین اصلی: %s", MAIN_ADMIN_GUID)
+            logger.info(
+                "تعداد جانشین‌ها: %d",
+                len(SUPER_ADMIN_GUIDS)
+            )
+            logger.info(
+                "حالت ذخیره‌سازی: %s",
+                "database" if USE_DATABASE else "memory"
+            )
+            logger.info(
+                "تعداد گروه‌های ثبت‌شده: %d",
+                len(bot_groups)
+            )
+            logger.info(
+                "تعداد گروه‌های ذخیره‌شده در لیست: %d",
+                len(_last_group_display)
+            )
+            logger.info("گروه پخش: %s", BROADCAST_GROUP_GUID)
+
+            loop = asyncio.get_running_loop()
+
+            if USE_DATABASE:
+                loop.call_later(1, start_backup_task)
+                logger.info("⏰ بکاپ زمان‌بندی شد")
+
+            loop.call_later(2, start_github_sync_task)
+            logger.info("⏰ GitHub guid sync زمان‌بندی شد")
+
+            update_task = asyncio.create_task(
+                bot.connection.get_updates()
+            )
+
+            await update_task
+
+        except asyncio.CancelledError:
+            logger.info("درخواست توقف دریافت شد.")
+
+        except Exception:
+            logger.exception("خطای مرگبار در اجرای ربات")
+            raise
+
+        finally:
+            logger.info("در حال خاموش‌سازی ربات...")
+            shutdown_failed = False
+
+            if update_task is not None and not update_task.done():
+                update_task.cancel()
+                await asyncio.gather(
+                    update_task,
+                    return_exceptions=True
+                )
+
+            try:
+                if hasattr(bot, "connection"):
+                    await bot.stop()
+
+                logger.info("اتصال ربات بسته شد.")
+
+            except Exception:
+                shutdown_failed = True
+                logger.exception("خطا هنگام بستن اتصال ربات")
+
+            current_task = asyncio.current_task()
+
+            tasks = {
+                task
+                for task in asyncio.all_tasks()
+                if task is not current_task and not task.done()
+            }
+
+            for task in tasks:
+                task.cancel()
+
+            if tasks:
+                await asyncio.gather(
+                    *tasks,
+                    return_exceptions=True
+                )
+
+            if _DB_QUEUE is not None:
+                _DB_QUEUE.put(None)
+
+            if _DB_THREAD is not None:
+                await asyncio.to_thread(_DB_THREAD.join)
+                logger.info("پردازشگر دیتابیس متوقف شد.")
+
+            if DB_CONNECTION is not None:
+                try:
+                    DB_CONNECTION.close()
+                    logger.info("اتصال دیتابیس بسته شد.")
+                except Exception:
+                    shutdown_failed = True
+                    logger.exception("خطا هنگام بستن دیتابیس")
+
+            logger.info("خاموش‌سازی ربات کامل شد.")
+
+            if shutdown_failed:
+                raise RuntimeError("خاموش‌سازی ربات با خطا مواجه شد.")
+
     try:
-        loop = asyncio.get_event_loop()
-    except RuntimeError:
-        loop = asyncio.new_event_loop()
-    asyncio.set_event_loop(loop)
+        _init_storage()
+        asyncio.run(run_bot())
 
-    _init_storage()
-    logger.info("ربات دُنیتو راه‌اندازی شد")
-    logger.info("وضعیت اولیه: %s", "فعال" if IS_BOT_ACTIVE else "متوقف")
-    logger.info("شناسه ادمین اصلی: %s", MAIN_ADMIN_GUID)
-    logger.info("تعداد جانشین‌ها: %d", len(SUPER_ADMIN_GUIDS))
-    logger.info("حالت ذخیره‌سازی: %s", "database" if USE_DATABASE else "memory")
-    logger.info("تعداد گروه‌های ثبت‌شده: %d", len(bot_groups))
-    logger.info("تعداد گروه‌های ذخیره‌شده در لیست: %d", len(_last_group_display))
-    logger.info("گروه پخش: %s", BROADCAST_GROUP_GUID)
-
-    if USE_DATABASE:
-        loop.call_later(1, start_backup_task)
-        logger.info("⏰ بکاپ زمان‌بندی شد")
-
-    loop.call_later(2, start_github_sync_task)
-    logger.info("⏰ GitHub guid sync زمان‌بندی شد")
-
-    try:
-        bot.run()
     except KeyboardInterrupt:
-        logger.info("ربات توسط کاربر متوقف شد.")
+        logger.info("ربات با درخواست توقف خاموش شد.")
+
     except Exception:
         logger.exception("خطای مرگبار")
-    finally:
-        try:
-            if hasattr(bot, "disconnect"):
-                loop.run_until_complete(bot.disconnect())
-            elif hasattr(bot, "close"):
-                loop.run_until_complete(bot.close())
-        except Exception:
-            pass
-
-        if _DB_QUEUE is not None:
-            _DB_QUEUE.put(None)
-
-        if _DB_THREAD is not None:
-            _DB_THREAD.join()
-
-        if DB_CONNECTION is not None:
-            try:
-                DB_CONNECTION.close()
-            except Exception as error:
-                log_error("db_close", error)
+        raise
