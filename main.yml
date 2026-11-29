@@ -1,13 +1,15 @@
+
 name: DonitoBot Daily Runner
 
 on:
   schedule:
     - cron: '0 15 * * *'
       timezone: 'Asia/Tehran'
+
   workflow_dispatch:
     inputs:
-      restore_run_id:
-        description: 'Optional previous workflow run ID for restoring its database backup'
+      backup_run_id:
+        description: 'Previous run ID for database restoration'
         required: false
         type: string
         default: ''
@@ -17,7 +19,7 @@ permissions:
   actions: write
 
 concurrency:
-  group: donito-bot-runner
+  group: donito-bot-daily-runner
   cancel-in-progress: false
 
 jobs:
@@ -29,196 +31,186 @@ jobs:
       TZ: Asia/Tehran
       DB_NAME: donito_bot.sqlite3
       ARTIFACT_NAME: donito-db
-      MAX_BOT_SECONDS: '19800'
-      RESTORE_RUN_ID: ${{ github.event.inputs.restore_run_id || '' }}
-      DB_BACKUP_KEY: ${{ secrets.DB_BACKUP_KEY }}
+      MAX_BOT_SECONDS: 19800
+      BACKUP_RUN_ID: ${{ github.event.inputs.backup_run_id || '' }}
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Check daily active window
-        id: window
-        shell: bash
-        run: |
-          set -euo pipefail
-          HOUR="$(date +%H)"
-          MINUTE="$(date +%M)"
-          NOW_MINUTES=$((10#$HOUR * 60 + 10#$MINUTE))
-
-          if (( NOW_MINUTES >= 900 || NOW_MINUTES < 60 )); then
-            echo 'active=true' >> "$GITHUB_OUTPUT"
-            echo "Active window: $(date '+%Y-%m-%d %H:%M:%S %Z')"
-          else
-            echo 'active=false' >> "$GITHUB_OUTPUT"
-            echo "Outside active window: $(date '+%Y-%m-%d %H:%M:%S %Z')"
-          fi
-
       - name: Setup Python
-        if: steps.window.outputs.active == 'true'
         uses: actions/setup-python@v5
         with:
           python-version: '3.11'
 
-      - name: Install dependencies
-        if: steps.window.outputs.active == 'true'
+      - name: Check active hours
+        id: active
         run: |
-          python -m pip install --upgrade pip
-          pip install -r requirements.txt
-          pip install cryptography
+          python - <<'PY' >> "$GITHUB_OUTPUT"
+          from datetime import datetime, time
+          from zoneinfo import ZoneInfo
 
-      - name: Verify backup encryption key
-        if: steps.window.outputs.active == 'true'
-        run: |
-          python - <<'PY'
-          import os
-          from cryptography.fernet import Fernet
+          now = datetime.now(ZoneInfo("Asia/Tehran"))
+          clock = now.time().replace(tzinfo=None)
 
-          key = os.environ.get("DB_BACKUP_KEY", "")
-          if not key:
-              raise SystemExit("DB_BACKUP_KEY GitHub Secret is missing.")
-          Fernet(key.encode())
-          print("Backup encryption key is valid.")
+          active = clock >= time(15, 0) or clock < time(1, 0)
+
+          print(f"active={str(active).lower()}")
+          print(f"local_time={now.isoformat()}")
           PY
 
-      - name: Restore previous encrypted database
-        id: restore
-        if: steps.window.outputs.active == 'true'
+      - name: Restore previous database
+        if: steps.active.outputs.active == 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        shell: bash
         run: |
           set -euo pipefail
+
           API="https://api.github.com/repos/${GITHUB_REPOSITORY}"
 
-          if [[ -n "$RESTORE_RUN_ID" ]]; then
-            ARTIFACTS_URL="$API/actions/runs/$RESTORE_RUN_ID/artifacts?name=$ARTIFACT_NAME&per_page=100"
+          if [ -n "$BACKUP_RUN_ID" ]; then
+            URL="$API/actions/runs/$BACKUP_RUN_ID/artifacts?name=$ARTIFACT_NAME&per_page=100"
           else
-            ARTIFACTS_URL="$API/actions/artifacts?name=$ARTIFACT_NAME&per_page=100"
+            URL="$API/actions/artifacts?name=$ARTIFACT_NAME&per_page=100"
           fi
 
-          RESPONSE="$(curl --fail --silent --show-error \
+          RESPONSE=$(curl -fsSL \
             -H "Accept: application/vnd.github+json" \
             -H "Authorization: Bearer $GH_TOKEN" \
-            -H "X-GitHub-Api-Version: 2026-03-10" \
-            "$ARTIFACTS_URL")"
+            -H "X-GitHub-Api-Version: 2022-11-28" \
+            "$URL")
 
-          ARTIFACT_ID="$(jq -r '
-            [.artifacts[]? | select(.expired == false)]
+          ARTIFACT_ID=$(echo "$RESPONSE" | jq -r '
+            (.artifacts // [])
+            | map(select(.expired == false))
             | sort_by(.created_at)
             | last
             | .id // empty
-          ' <<< "$RESPONSE")"
+          ')
 
-          if [[ -z "$ARTIFACT_ID" ]]; then
-            if [[ -n "$RESTORE_RUN_ID" ]]; then
-              echo "::error::The previous Job's database artifact was not found. Refusing to start with an empty database."
+          if [ -z "$ARTIFACT_ID" ]; then
+            if [ -n "$BACKUP_RUN_ID" ]; then
+              echo "::error::Previous run was specified but its database backup was not found."
               exit 1
             fi
-            echo "No previous database backup found. This is the first run; the bot will create a new database."
+
+            echo "No previous database backup found. First installation."
             exit 0
           fi
 
-          echo "Downloading database artifact ID: $ARTIFACT_ID"
-          curl --fail --silent --show-error --location --retry 3 \
+          echo "Restoring artifact: $ARTIFACT_ID"
+
+          mkdir -p /tmp/db-restore
+
+          curl -fL --retry 3 \
             -H "Accept: application/vnd.github+json" \
             -H "Authorization: Bearer $GH_TOKEN" \
-            -H "X-GitHub-Api-Version: 2026-03-10" \
+            -H "X-GitHub-Api-Version: 2022-11-28" \
             "$API/actions/artifacts/$ARTIFACT_ID/zip" \
-            --output /tmp/donito-db.zip
+            -o /tmp/db-backup.zip
 
-          mkdir -p /tmp/donito-db-restore
-          unzip -q /tmp/donito-db.zip -d /tmp/donito-db-restore
-          ENCRYPTED_DB="$(find /tmp/donito-db-restore -type f -name 'donito_bot.sqlite3.fernet' -print -quit)"
+          unzip -q /tmp/db-backup.zip -d /tmp/db-restore
 
-          if [[ -z "$ENCRYPTED_DB" ]]; then
-            echo "::error::Encrypted database file is missing from the artifact."
+          RESTORED_DB=$(find /tmp/db-restore -type f -name "$DB_NAME" -print -quit)
+
+          if [ -z "$RESTORED_DB" ]; then
+            echo "::error::Database file not found inside the artifact."
             exit 1
           fi
 
-          python - "$ENCRYPTED_DB" "$DB_NAME" <<'PY'
-          import os
+          python - "$RESTORED_DB" "$DB_NAME" <<'PY'
+          import shutil
           import sqlite3
           import sys
-          from pathlib import Path
-          from cryptography.fernet import Fernet, InvalidToken
 
-          encrypted_path = Path(sys.argv[1])
-          target_path = Path(sys.argv[2])
-          temporary_path = target_path.with_name(target_path.name + ".restore")
+          source, target = sys.argv[1:3]
+
+          connection = sqlite3.connect(
+              f"file:{source}?mode=ro",
+              uri=True
+          )
 
           try:
-              raw_database = Fernet(os.environ["DB_BACKUP_KEY"].encode()).decrypt(
-                  encrypted_path.read_bytes()
-              )
-          except InvalidToken as error:
-              raise SystemExit("Database backup could not be decrypted. Check DB_BACKUP_KEY.") from error
+              result = connection.execute(
+                  "PRAGMA integrity_check"
+              ).fetchone()[0]
 
-          temporary_path.write_bytes(raw_database)
-          connection = sqlite3.connect(f"file:{temporary_path.resolve()}?mode=ro", uri=True)
-          try:
-              integrity = connection.execute("PRAGMA integrity_check").fetchone()[0]
-              if integrity != "ok":
-                  raise SystemExit(f"Database integrity check failed: {integrity}")
+              if result != "ok":
+                  raise RuntimeError(
+                      f"Database integrity check failed: {result}"
+                  )
           finally:
               connection.close()
 
-          temporary_path.replace(target_path)
-          print("Database restored and integrity-checked successfully.")
+          shutil.copy2(source, target)
+          print("Database restored and verified successfully.")
           PY
 
-      - name: Restore Rubpy session
-        if: steps.window.outputs.active == 'true'
+      - name: Install dependencies
+        if: steps.active.outputs.active == 'true'
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Restore Rubpy Session
+        if: steps.active.outputs.active == 'true'
         env:
           SESSION_DATA: ${{ secrets.RUBPY_SESSION }}
         run: |
           set -euo pipefail
-          if [[ -z "${SESSION_DATA:-}" ]]; then
-            echo "::error::RUBPY_SESSION Secret is missing."
-            exit 1
-          fi
           printf '%s' "$SESSION_DATA" | base64 --decode > hi.rp
           test -s hi.rp
-          echo "Rubpy session restored successfully."
+          echo "Session restored successfully."
 
       - name: Calculate remaining active time
-        id: runtime
-        if: steps.window.outputs.active == 'true'
+        id: run-window
+        if: steps.active.outputs.active == 'true'
         run: |
           python - <<'PY' >> "$GITHUB_OUTPUT"
           from datetime import datetime, time, timedelta
           from zoneinfo import ZoneInfo
 
-          zone = ZoneInfo("Asia/Tehran")
-          now = datetime.now(zone)
-          current_time = now.time().replace(tzinfo=None)
+          tz = ZoneInfo("Asia/Tehran")
+          now = datetime.now(tz)
+          clock = now.time().replace(tzinfo=None)
 
-          if current_time >= time(15, 0):
-              end_time = datetime.combine(
-                  now.date() + timedelta(days=1), time(1, 0), tzinfo=zone
+          if clock >= time(15, 0):
+              end = datetime.combine(
+                  now.date() + timedelta(days=1),
+                  time(1, 0),
+                  tzinfo=tz
               )
-          elif current_time < time(1, 0):
-              end_time = datetime.combine(now.date(), time(1, 0), tzinfo=zone)
+          elif clock < time(1, 0):
+              end = datetime.combine(
+                  now.date(),
+                  time(1, 0),
+                  tzinfo=tz
+              )
           else:
-              end_time = now
+              end = now
 
-          seconds_left = int((end_time - now).total_seconds()) - 90
-          run_seconds = max(0, min(19800, seconds_left))
+          remaining = int((end - now).total_seconds()) - 60
+
+          run_seconds = max(
+              0,
+              min(19800, remaining)
+          )
 
           print(f"run_seconds={run_seconds}")
-          print(f"local_now={now.isoformat()}")
-          print(f"seconds_left={max(0, seconds_left)}")
+          print(f"remaining_seconds={max(0, remaining)}")
+
+          print(f"Bot will run for {run_seconds} seconds.")
           PY
 
-      - name: Run bot and request graceful shutdown
+      - name: Run bot with graceful shutdown
         id: bot
-        if: steps.window.outputs.active == 'true' && steps.runtime.outputs.run_seconds != '0'
+        if: steps.run-window.outputs.run_seconds != '0'
         env:
-          RUN_SECONDS: ${{ steps.runtime.outputs.run_seconds }}
-        shell: bash
+          RUN_SECONDS: ${{ steps.run-window.outputs.run_seconds }}
         run: |
           set +e
-          START_TIME="$(date +%s)"
+
+          START_TIME=$(date +%s)
 
           timeout --preserve-status \
             --signal=INT \
@@ -226,140 +218,148 @@ jobs:
             "${RUN_SECONDS}s" \
             python -u main.py
 
-          EXIT_CODE=$?
-          END_TIME="$(date +%s)"
+          STATUS=$?
+          END_TIME=$(date +%s)
           ELAPSED=$((END_TIME - START_TIME))
+
           set -e
 
-          GRACEFUL=false
-          if [[ "$EXIT_CODE" -eq 0 ]] && (( ELAPSED >= RUN_SECONDS - 15 )); then
-            GRACEFUL=true
+          echo "process_exit=$STATUS" >> "$GITHUB_OUTPUT"
+          echo "elapsed=$ELAPSED" >> "$GITHUB_OUTPUT"
+
+          SAFE_SHUTDOWN=false
+
+          if [ "$STATUS" -eq 0 ] && \
+             [ "$ELAPSED" -ge "$((RUN_SECONDS - 10))" ]; then
+            SAFE_SHUTDOWN=true
           fi
 
-          echo "exit_code=$EXIT_CODE" >> "$GITHUB_OUTPUT"
-          echo "elapsed_seconds=$ELAPSED" >> "$GITHUB_OUTPUT"
-          echo "graceful=$GRACEFUL" >> "$GITHUB_OUTPUT"
+          echo "safe_shutdown=$SAFE_SHUTDOWN" >> "$GITHUB_OUTPUT"
 
-          CHAIN_NEXT=false
-          if [[ "$GRACEFUL" == true ]] && [[ "$RUN_SECONDS" -eq "$MAX_BOT_SECONDS" ]]; then
+          if [ "$SAFE_SHUTDOWN" = true ] && \
+             [ "$RUN_SECONDS" -eq "$MAX_BOT_SECONDS" ]; then
+
             python - <<'PY' >> "$GITHUB_OUTPUT"
           from datetime import datetime, time, timedelta
           from zoneinfo import ZoneInfo
 
-          zone = ZoneInfo("Asia/Tehran")
-          now = datetime.now(zone)
-          current_time = now.time().replace(tzinfo=None)
+          tz = ZoneInfo("Asia/Tehran")
+          now = datetime.now(tz)
+          clock = now.time().replace(tzinfo=None)
 
-          if current_time >= time(15, 0):
-              end_time = datetime.combine(
-                  now.date() + timedelta(days=1), time(1, 0), tzinfo=zone
+          if clock >= time(15, 0):
+              end = datetime.combine(
+                  now.date() + timedelta(days=1),
+                  time(1, 0),
+                  tzinfo=tz
               )
-          elif current_time < time(1, 0):
-              end_time = datetime.combine(now.date(), time(1, 0), tzinfo=zone)
+              remaining = (end - now).total_seconds()
+          elif clock < time(1, 0):
+              end = datetime.combine(
+                  now.date(),
+                  time(1, 0),
+                  tzinfo=tz
+              )
+              remaining = (end - now).total_seconds()
           else:
-              end_time = now
+              remaining = 0
 
-          remaining = int((end_time - now).total_seconds())
           print(f"chain_next={str(remaining > 180).lower()}")
           PY
           else
             echo "chain_next=false" >> "$GITHUB_OUTPUT"
           fi
 
-          echo "Bot exit code: $EXIT_CODE"
-          echo "Bot ran for $ELAPSED seconds."
-          echo "Graceful shutdown: $GRACEFUL"
-
-      - name: Create and encrypt SQLite backup
+      - name: Create consistent SQLite backup
         id: snapshot
-        if: steps.bot.outcome == 'success'
+        if: steps.run-window.outputs.run_seconds != '0'
         run: |
           set -euo pipefail
+
           mkdir -p backup
 
           python - <<'PY'
           import os
           import sqlite3
-          from pathlib import Path
-          from cryptography.fernet import Fernet
 
-          database_path = Path("donito_bot.sqlite3")
-          temporary_backup = Path("backup/donito_bot.sqlite3")
-          encrypted_backup = Path("backup/donito_bot.sqlite3.fernet")
+          source_path = "donito_bot.sqlite3"
+          backup_path = "backup/donito_bot.sqlite3"
 
-          if not database_path.is_file():
-              raise SystemExit("SQLite database file was not created.")
+          if not os.path.isfile(source_path):
+              raise FileNotFoundError(source_path)
 
-          source = sqlite3.connect(database_path, timeout=30)
-          destination = sqlite3.connect(temporary_backup)
+          source = sqlite3.connect(source_path, timeout=30)
+          destination = sqlite3.connect(backup_path)
+
           try:
-              source.backup(destination, pages=256, sleep=0.1)
-              result = destination.execute("PRAGMA integrity_check").fetchone()[0]
+              source.backup(
+                  destination,
+                  pages=256,
+                  sleep=0.1
+              )
+
+              result = destination.execute(
+                  "PRAGMA integrity_check"
+              ).fetchone()[0]
+
               if result != "ok":
-                  raise SystemExit(f"Backup integrity check failed: {result}")
+                  raise RuntimeError(
+                      f"Backup integrity check failed: {result}"
+                  )
+
+              print("SQLite backup created and verified.")
           finally:
               destination.close()
               source.close()
-
-          key = os.environ["DB_BACKUP_KEY"].encode()
-          encrypted_backup.write_bytes(
-              Fernet(key).encrypt(temporary_backup.read_bytes())
-          )
-          temporary_backup.unlink()
-          print("Encrypted SQLite backup created and verified.")
           PY
 
-      - name: Upload encrypted database artifact
-        id: upload
+      - name: Upload database backup
         if: steps.snapshot.outcome == 'success'
         uses: actions/upload-artifact@v4
         with:
           name: donito-db
-          path: backup/donito_bot.sqlite3.fernet
+          path: backup/donito_bot.sqlite3
           retention-days: 14
           if-no-files-found: error
 
-      - name: Verify graceful shutdown
-        if: steps.bot.outcome == 'success' && steps.bot.outputs.graceful != 'true'
-        run: |
-          echo "::error::The bot did not complete a verified graceful shutdown. The backup was retained if SQLite integrity check succeeded; automatic chaining is stopped."
-          exit 1
-
       - name: Trigger next Job
-        if: steps.bot.outputs.graceful == 'true' && steps.bot.outputs.chain_next == 'true' && steps.upload.outcome == 'success'
+        if: steps.bot.outputs.chain_next == 'true' && steps.snapshot.outcome == 'success'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPOSITORY: ${{ github.repository }}
           REF_NAME: ${{ github.ref_name }}
-          CURRENT_RUN_ID: ${{ github.run_id }}
-        shell: bash
+          BACKUP_RUN_ID: ${{ github.run_id }}
         run: |
           set -euo pipefail
-          RESPONSE="$(mktemp)"
 
-          PAYLOAD="$(jq -n \
-            --arg ref "$REF_NAME" \
-            --arg run_id "$CURRENT_RUN_ID" \
-            '{ref: $ref, inputs: {restore_run_id: $run_id}}')"
+          RESPONSE=$(mktemp)
 
-          HTTP_STATUS="$(curl --silent --show-error \
+          STATUS=$(curl --silent --show-error \
             --output "$RESPONSE" \
-            --write-out '%{http_code}' \
+            --write-out "%{http_code}" \
             --request POST \
             --url "https://api.github.com/repos/${REPOSITORY}/actions/workflows/main.yml/dispatches" \
-            --header 'Accept: application/vnd.github+json' \
+            --header "Accept: application/vnd.github+json" \
             --header "Authorization: Bearer ${GH_TOKEN}" \
-            --header 'X-GitHub-Api-Version: 2026-03-10' \
-            --header 'Content-Type: application/json' \
-            --data "$PAYLOAD")"
+            --header "X-GitHub-Api-Version: 2022-11-28" \
+            --header "Content-Type: application/json" \
+            --data "$(jq -n \
+              --arg ref "$REF_NAME" \
+              --arg run_id "$BACKUP_RUN_ID" \
+              '{ref: $ref, inputs: {backup_run_id: $run_id}}')")
 
-          echo "HTTP status: $HTTP_STATUS"
+          echo "HTTP Status: $STATUS"
           cat "$RESPONSE"
           rm -f "$RESPONSE"
 
-          if [[ "$HTTP_STATUS" != '204' ]]; then
-            echo "::error::Could not trigger the next Job."
+          if [ "$STATUS" != "204" ]; then
             exit 1
           fi
 
           echo "Next Job successfully requested."
+
+      - name: Check bot shutdown
+        if: steps.run-window.outputs.run_seconds != '0' && steps.bot.outputs.safe_shutdown != 'true'
+        run: |
+          echo "::error::Bot did not complete a verified graceful shutdown."
+          exit 1
