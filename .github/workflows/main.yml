@@ -127,7 +127,7 @@ jobs:
               if len(key) != 32:
                   raise ValueError("Invalid backup key.")
 
-              token = source.read_bytes()
+              token = base64.urlsafe_b64decode(source.read_bytes())
 
               if len(token) < 73:
                   raise ValueError("Invalid encrypted backup.")
