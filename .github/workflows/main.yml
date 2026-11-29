@@ -158,8 +158,8 @@ jobs:
           SESSION_DATA: ${{ secrets.RUBPY_SESSION }}
         run: |
           set -euo pipefail
-          printf '%s' "$SESSION_DATA" | base64 --decode > hi.rp
-          test -s hi.rp
+          printf '%s' "$SESSION_DATA" | base64 --decode > bot.rp
+          test -s bot.rp
           echo "Session restored successfully."
 
       - name: Calculate remaining active time
