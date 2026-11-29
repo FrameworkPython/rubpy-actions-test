@@ -199,7 +199,6 @@ jobs:
           print(f"run_seconds={run_seconds}")
           print(f"remaining_seconds={max(0, remaining)}")
 
-          print(f"Bot will run for {run_seconds} seconds.")
           PY
 
       - name: Run bot with graceful shutdown
