@@ -63,6 +63,7 @@ jobs:
         if: steps.active.outputs.active == 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          DB_BACKUP_KEY: ${{ secrets.DB_BACKUP_KEY }}
         run: |
           set -euo pipefail
 
@@ -94,7 +95,98 @@ jobs:
               exit 1
             fi
 
-            echo "No previous database backup found. First installation."
+            if [ ! -s donito_bot.sqlite3.fernet ]; then
+              echo "::error::Encrypted database backup not found."
+              exit 1
+            fi
+
+            echo "No previous artifact found. Restoring encrypted database."
+
+            python -m pip install --disable-pip-version-check pycryptodome
+
+            python - <<'PY'
+          import base64
+          import hashlib
+          import hmac
+          import os
+          import sqlite3
+          from pathlib import Path
+
+          from Crypto.Cipher import AES
+          from Crypto.Util.Padding import unpad
+
+          source = Path("donito_bot.sqlite3.fernet")
+          target = Path("donito_bot.sqlite3")
+          temporary = Path("/tmp/donito_bot.restore.tmp")
+
+          try:
+              key = base64.urlsafe_b64decode(
+                  os.environ["DB_BACKUP_KEY"]
+              )
+
+              if len(key) != 32:
+                  raise ValueError("Invalid backup key.")
+
+              token = source.read_bytes()
+
+              if len(token) < 73:
+                  raise ValueError("Invalid encrypted backup.")
+
+              token_data = token[:-32]
+              signature = token[-32:]
+
+              expected = hmac.new(
+                  key[:16],
+                  token_data,
+                  hashlib.sha256
+              ).digest()
+
+              if not hmac.compare_digest(signature, expected):
+                  raise ValueError("Backup authentication failed.")
+
+              if token_data[0] != 0x80:
+                  raise ValueError("Unsupported backup format.")
+
+              iv = token_data[9:25]
+              ciphertext = token_data[25:]
+
+              if not ciphertext or len(ciphertext) % 16:
+                  raise ValueError("Invalid encrypted data.")
+
+              cipher = AES.new(key[16:], AES.MODE_CBC, iv)
+
+              database = unpad(
+                  cipher.decrypt(ciphertext),
+                  AES.block_size
+              )
+
+              temporary.write_bytes(database)
+
+              connection = sqlite3.connect(
+                  f"file:{temporary}?mode=ro",
+                  uri=True
+              )
+
+              try:
+                  result = connection.execute(
+                      "PRAGMA integrity_check"
+                  ).fetchone()[0]
+
+                  if result != "ok":
+                      raise RuntimeError(
+                          "Database integrity check failed."
+                      )
+              finally:
+                  connection.close()
+
+              os.replace(temporary, target)
+
+              print("Encrypted database restored and verified.")
+
+          finally:
+              temporary.unlink(missing_ok=True)
+          PY
+
             exit 0
           fi
 
@@ -158,8 +250,11 @@ jobs:
           SESSION_DATA: ${{ secrets.RUBPY_SESSION }}
         run: |
           set -euo pipefail
+
           printf '%s' "$SESSION_DATA" | base64 --decode > bot.rp
+
           test -s bot.rp
+
           echo "Session restored successfully."
 
       - name: Calculate remaining active time
@@ -198,7 +293,6 @@ jobs:
 
           print(f"run_seconds={run_seconds}")
           print(f"remaining_seconds={max(0, remaining)}")
-
           PY
 
       - name: Run bot with graceful shutdown
@@ -218,6 +312,7 @@ jobs:
             python -u "main(Copy).py"
 
           STATUS=$?
+
           END_TIME=$(date +%s)
           ELAPSED=$((END_TIME - START_TIME))
 
@@ -253,6 +348,7 @@ jobs:
                   tzinfo=tz
               )
               remaining = (end - now).total_seconds()
+
           elif clock < time(1, 0):
               end = datetime.combine(
                   now.date(),
@@ -260,11 +356,13 @@ jobs:
                   tzinfo=tz
               )
               remaining = (end - now).total_seconds()
+
           else:
               remaining = 0
 
           print(f"chain_next={str(remaining > 180).lower()}")
           PY
+
           else
             echo "chain_next=false" >> "$GITHUB_OUTPUT"
           fi
@@ -307,6 +405,7 @@ jobs:
                   )
 
               print("SQLite backup created and verified.")
+
           finally:
               destination.close()
               source.close()
@@ -349,6 +448,7 @@ jobs:
 
           echo "HTTP Status: $STATUS"
           cat "$RESPONSE"
+
           rm -f "$RESPONSE"
 
           if [ "$STATUS" != "204" ]; then
