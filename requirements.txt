@@ -1,0 +1,10 @@
+
+jdatetime
+aiohttp
+pycryptodome
+aiofiles
+markdownify
+mutagen
+pillow 
+uvloop
+httpx

@@ -1,0 +1,73 @@
+===== FILE: __init__.py =====
+from .get_my_gif_set import GetMyGifSet
+from .add_to_my_gif_set import AddToMyGifSet
+from .remove_from_my_gif_set import RemoveFromMyGifSet
+
+
+class Gifs(
+    GetMyGifSet,
+    AddToMyGifSet,
+    RemoveFromMyGifSet,
+):
+    pass
+
+===== FILE: add_to_my_gif_set.py =====
+import rubpy
+
+class AddToMyGifSet:
+    async def add_to_my_gif_set(
+            self: "rubpy.Client",
+            object_guid: str,
+            message_id: str,
+    ) -> rubpy.types.Update:
+        """
+        Adds a GIF message to the user's personal GIF set.
+
+        Args:
+            object_guid (str): The GUID of the chat or channel.
+            message_id (str): The ID of the GIF message.
+        """
+        input_data = {
+            'object_guid': object_guid,
+            'message_id': message_id,
+        }
+
+        return await self.builder('addToMyGifSet', input=input_data)
+
+
+===== FILE: get_my_gif_set.py =====
+import rubpy
+
+class GetMyGifSet:
+    async def get_my_gif_set(
+            self: "rubpy.Client"
+    ) -> rubpy.types.Update:
+        """
+        Gets the user's personal GIF set.
+
+        Returns:
+            rubpy.types.Update: Information about the user's GIF set.
+        """
+        return await self.builder('getMyGifSet')
+
+
+===== FILE: remove_from_my_gif_set.py =====
+import rubpy
+
+class RemoveFromMyGifSet:
+    async def remove_from_my_gif_set(
+            self: "rubpy.Client",
+            file_id: str,
+    ) -> rubpy.types.Update:
+        """
+        Removes a GIF from the user's personal GIF set.
+
+        Args:
+            file_id (str): The file ID of the GIF to be removed.
+        """
+        return await self.builder('removeFromMyGifSet', input={'file_id': str(file_id)})
+
+
+========================================
+TOTAL PYTHON FILES MERGED: 4
+========================================

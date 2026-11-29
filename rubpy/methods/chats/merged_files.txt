@@ -1,0 +1,392 @@
+===== FILE: __init__.py =====
+from .delete_avatar import DeleteAvatar
+from .delete_chat_history import DeleteChatHistory
+from .get_abs_objects import GetAbsObjects
+from .get_avatars import GetAvatars
+from .get_chats import GetChats
+from .get_chats_updates import GetChatsUpdates
+from .get_link_from_app_url import GetLinkFromAppUrl
+from .upload_avatar import UploadAvatar
+from .set_action_chat import SetActionChat
+from .send_chat_activity import SendChatActivity
+from .seen_chats import SeenChats
+from .search_chat_messages import SearchChatMessages
+
+
+class Chats(
+    DeleteAvatar,
+    DeleteChatHistory,
+    GetAbsObjects,
+    GetAvatars,
+    GetChats,
+    GetChatsUpdates,
+    GetLinkFromAppUrl,
+    UploadAvatar,
+    SetActionChat,
+    SendChatActivity,
+    SeenChats,
+    SearchChatMessages,
+):
+    pass
+
+===== FILE: delete_avatar.py =====
+import rubpy
+from rubpy.types import Update
+
+class DeleteAvatar:
+    async def delete_avatar(
+            self: "rubpy.Client",
+            object_guid: str,
+            avatar_id: str,
+    ) -> Update:
+        """
+        Delete an avatar.
+
+        Parameters:
+        - object_guid (str): The unique identifier of the object (e.g., user, chat) that owns the avatar.
+        - avatar_id (str): The identifier of the avatar to be deleted.
+
+        Returns:
+        rubpy.types.Update: The result of the API call.
+        """
+        return await self.builder('deleteAvatar',
+                                  input={
+                                      'object_guid': object_guid,
+                                      'avatar_id': avatar_id,
+                                  })
+
+
+===== FILE: delete_chat_history.py =====
+import rubpy
+from rubpy.types import Update
+from typing import Union
+
+class DeleteChatHistory:
+    async def delete_chat_history(
+            self: "rubpy.Client",
+            object_guid: str,
+            last_message_id: Union[str, int],
+    ) -> Update:
+        """
+        Delete chat history up to a certain message.
+
+        Parameters:
+        - object_guid (str): The unique identifier of the object (e.g., user, chat) for which chat history will be deleted.
+        - last_message_id (Union[str, int]): The identifier of the last message to keep in the chat history.
+
+        Returns:
+        rubpy.types.Update: The result of the API call.
+        """
+        return await self.builder('deleteChatHistory',
+                                  input={
+                                      'object_guid': object_guid,
+                                      'last_message_id': str(last_message_id),
+                                  })
+
+
+===== FILE: get_abs_objects.py =====
+import rubpy
+from rubpy.types import Update
+from typing import Union
+
+class GetAbsObjects:
+    async def get_abs_objects(
+            self,
+            object_guids: Union[str, list],
+    ) -> Update:
+        """
+        Get absolute objects based on their unique identifiers.
+
+        Parameters:
+        - object_guids (Union[str, list]): The unique identifiers of the objects to retrieve.
+
+        Returns:
+        rubpy.types.Update: The result of the API call.
+        """
+        if isinstance(object_guids, str):
+            object_guids = list(object_guids)
+
+        return await self.builder('getAbsObjects',
+                                  input={
+                                      'object_guids': object_guids,
+                                  })
+
+
+===== FILE: get_avatars.py =====
+import rubpy
+from rubpy.types import Update
+
+class GetAvatars:
+    async def get_avatars(
+            self: "rubpy.Client",
+            object_guid: str,
+    ) -> Update:
+        """
+        Get avatars of a specific object.
+
+        Parameters:
+        - object_guid (str): The unique identifier of the object to retrieve avatars for.
+
+        Returns:
+        rubpy.types.Update: The result of the API call.
+        """
+        return await self.builder('getAvatars',
+                                  input={
+                                      'object_guid': object_guid,
+                                  })
+
+
+===== FILE: get_chats.py =====
+import rubpy
+from typing import Optional
+from rubpy.types import Update
+
+class GetChats:
+    async def get_chats(
+            self: "rubpy.Client",
+            start_id: Optional[str]=None,
+    ) -> Update:
+        """
+        Get a list of chats.
+
+        Parameters:
+        - start_id (Optional[str]): The ID to start from. If not provided, it starts from the
+          beginning.
+
+        Returns:
+        rubpy.types.Update: The result of the API call, representing a list of chats.
+        """
+        return await self.builder(name='getChats', input={'start_id': start_id})
+
+
+===== FILE: get_chats_updates.py =====
+import rubpy
+from typing import Optional, Union
+from time import time
+from rubpy.types import Update
+
+class GetChatsUpdates:
+    async def get_chats_updates(
+            self: "rubpy.Client",
+            state: Optional[Union[str, int]] = None,
+    ) -> Update:
+        """
+        Get updates for chats.
+
+        Parameters:
+        - state (Optional[Union[str, int]]): State parameter for syncing updates. If not provided,
+          it uses the current time minus 150 seconds.
+
+        Returns:
+        rubpy.types.Update: The result of the API call.
+        """
+        return await self.builder('getChatsUpdates',
+                                  input={'state': round(time()) - 150 if state is None else int(state)})
+
+
+===== FILE: get_link_from_app_url.py =====
+import rubpy
+from rubpy.types import Update
+
+class GetLinkFromAppUrl:
+    async def get_link_from_app_url(
+            self: "rubpy.Client",
+            app_url: str,
+    ) -> Update:
+        """
+        Retrieves a link from an application URL.
+
+        Args:
+            app_url (str): The application URL.
+
+        Returns:
+            rubpy.types.Update: The link data.
+        """
+        return await self.builder('getLinkFromAppUrl',
+                                  input={
+                                      'app_url': app_url,
+                                  })
+
+
+===== FILE: search_chat_messages.py =====
+import rubpy
+
+class SearchChatMessages:
+    async def search_chat_messages(
+            self: "rubpy.Client",
+            object_guid: str,
+            search_text: str,
+            type: str = 'Text',
+    ) -> rubpy.types.Update:
+        """
+        Searches for chat messages based on the specified criteria.
+
+        Args:
+            object_guid (str): The GUID of the chat or channel.
+            search_text (str): The text to search for in messages.
+            type (str, optional): The type of search, can be 'Text' or 'Hashtag'. Defaults to 'Text'.
+
+        Returns:
+            rubpy.types.Update: The search results.
+
+        Raises:
+            ValueError: If the `type` argument is not valid.
+            rubpy.exceptions.APIError: If the API request fails.
+        """
+        if type not in ('Text', 'Hashtag'):
+            raise ValueError('`type` argument can only be in ("text", "Hashtag").')
+
+        return await self.builder('searchChatMessages',
+                                  input={
+                                      'object_guid': object_guid,
+                                      'search_text': search_text,
+                                      'type': type,
+                                  })
+
+
+===== FILE: seen_chats.py =====
+import rubpy
+
+class SeenChats:
+    async def seen_chats(
+            self: "rubpy.Client",
+            seen_list: dict,
+    ) -> rubpy.types.Update:
+        """
+        Marks multiple chats as seen.
+
+        Args:
+            seen_list (dict): A dictionary containing chat GUIDs and their last seen message IDs.
+
+        Returns:
+            rubpy.types.Update: The result of the operation.
+        """
+        return await self.builder('seenChats',
+                                  input={
+                                      'seen_list': seen_list,
+                                  })
+
+
+===== FILE: send_chat_activity.py =====
+import rubpy
+
+class SendChatActivity:
+    async def send_chat_activity(
+            self: "rubpy.Client",
+            object_guid: str,
+            activity: str = 'Typing',
+    ) -> rubpy.types.Update:
+        """
+        Sends a chat activity, such as typing, uploading, or recording.
+
+        Args:
+            object_guid (str): The GUID of the chat.
+            activity (str, optional): The type of activity. Defaults to 'Typing'.
+
+        Returns:
+            rubpy.types.Update: The result of the operation.
+
+        Raises:
+            ValueError: If the `activity` argument is not one of `["Typing", "Uploading", "Recording"]`.
+        """
+        if activity not in ('Typing', 'Uploading', 'Recording'):
+            raise ValueError('`activity` argument can only be in `["Typing", "Uploading", "Recording"]`')
+
+        return await self.builder('sendChatActivity',
+                                  input={
+                                      'object_guid': object_guid,
+                                      'activity': activity,
+                                  })
+
+
+===== FILE: set_action_chat.py =====
+import rubpy
+
+class SetActionChat:
+    async def set_action_chat(
+            self: "rubpy.Client",
+            object_guid: str,
+            action: str='Mute',
+    ) -> rubpy.types.Update:
+        """
+        Set the action for a chat, such as muting or unmuting.
+
+        Args:
+            object_guid (str): The GUID of the chat.
+            action (str, optional): The action to be set. Defaults to 'Mute'.
+
+        Returns:
+            rubpy.types.Update: The result of the operation.
+
+        Raises:
+            ValueError: If the `action` argument is not one of `["Mute", "Unmute"]`.
+        """
+        if action not in ('Mute', 'Unmute'):
+            raise ValueError('`action` argument can only be `Mute` or `Unmute`.')
+
+        return await self.builder('setActionChat',
+                                  input={
+                                      'object_guid': object_guid,
+                                      'action': action,
+                                  })
+
+
+===== FILE: upload_avatar.py =====
+import rubpy
+from pathlib import Path
+from typing import Union, Optional
+
+class UploadAvatar:
+    async def upload_avatar(
+            self: "rubpy.Client",
+            object_guid: str,
+            image: Union[Path, bytes],
+            thumbnail_file_id: Optional[str] = None,
+            *args, **kwargs,
+    ):
+        """
+        Uploads an avatar image for a specified object (user, group, or chat).
+
+        Args:
+            object_guid (str): The GUID of the object for which the avatar is being uploaded.
+            image (Union[Path, bytes]): The image file or bytes to be used as the avatar.
+            thumbnail_file_id (Optional[str]): The file ID of the thumbnail image.
+            *args, **kwargs: Additional arguments to be passed to the `upload` method.
+
+        Returns:
+            rubpy.types.Update: The result of the avatar upload operation.
+
+        Raises:
+            Any exceptions that might occur during the avatar upload process.
+
+        Note:
+            - If `object_guid` is 'me', 'cloud', or 'self', it will be replaced with the client's GUID.
+            - If `image` is a string (path to a file), the file name is extracted from the path.
+              Otherwise, a default file name ('rubpy.jpg') is used.
+            - The `upload` method is used internally to handle the file upload process.
+        """
+        if object_guid.lower() in ('me', 'cloud', 'self'):
+            object_guid = self.guid
+
+        if isinstance(image, str):
+            kwargs['file_name'] = kwargs.get('file_name', image.split('/')[-1])
+        else:
+            kwargs['file_name'] = kwargs.get('file_name', 'rubpy.jpg')
+
+        if thumbnail_file_id is not None:
+            kwargs['thumbnail_file_id'] = thumbnail_file_id
+
+        upload = await self.upload(image, *args, **kwargs)
+
+        input = dict(
+            object_guid=object_guid,
+            thumbnail_file_id=thumbnail_file_id or upload.file_id,
+            main_file_id=upload.file_id,
+        )
+
+        return await self.builder(name='uploadAvatar', input=input)
+
+
+========================================
+TOTAL PYTHON FILES MERGED: 13
+========================================

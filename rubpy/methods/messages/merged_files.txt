@@ -1,0 +1,1410 @@
+===== FILE: __init__.py =====
+from .auto_delete_message import AutoDeleteMessage
+from .create_poll import CreatePoll
+from .delete_messages import DeleteMessages
+from .edit_message import EditMessage
+from .forward_messages import ForwardMessages
+from .get_messages_by_id import GetMessagesByID
+from .get_messages_interval import GetMessagesInterval
+from .get_poll_option_voters import GetPollOptionVoters
+from .get_poll_status import GetPollStatus
+from .request_send_file import RequestSendFile
+from .send_message import SendMessage
+from .send_document import SendDocument
+from .send_gif import SendGif
+from .send_music import SendMusic
+from .send_video import SendVideo
+from .send_voice import SendVoice
+from .send_photo import SendPhoto
+from .set_pin_message import SetPinMessage
+from .vote_poll import VotePoll
+from .send_video_message import SendVideoMessage
+from .action_on_message_reaction import ActionOnMessageReaction
+from .reaction import Reaction
+from .remove_reaction import RemoveReaction
+from .get_message_share_url import GetMessageShareUrl
+from .get_messages_updates import GetMessagesUpdates
+from .send_sticker import SendSticker
+from .get_message_reactions import GetMessageReactions
+from .get_messages import GetMessages
+
+
+class Messages(
+        AutoDeleteMessage,
+        CreatePoll,
+        DeleteMessages,
+        EditMessage,
+        ForwardMessages,
+        GetMessagesByID,
+        GetMessagesInterval,
+        GetPollOptionVoters,
+        GetPollStatus,
+        RequestSendFile,
+        SendMessage,
+        SetPinMessage,
+        VotePoll,
+        SendDocument,
+        SendGif,
+        SendMusic,
+        SendVideo,
+        SendVoice,
+        SendPhoto,
+        SendVideoMessage,
+        ActionOnMessageReaction,
+        RemoveReaction,
+        Reaction,
+        GetMessageShareUrl,
+        GetMessagesUpdates,
+        SendSticker,
+        GetMessageReactions,
+        GetMessages
+):
+        pass
+
+===== FILE: action_on_message_reaction.py =====
+import rubpy
+from typing import Literal
+
+class ActionOnMessageReaction:
+    """
+    Provides a method to perform actions on reactions to a specific message.
+
+    Methods:
+    - action_on_message_reaction: Perform actions on reactions to a specific message.
+
+    Attributes:
+    - self (rubpy.Client): The rubpy client instance.
+    """
+
+    async def action_on_message_reaction(
+            self: "rubpy.Client",
+            object_guid: str,
+            message_id: str,
+            reaction_id: int = None,
+            action: Literal['Add', 'Remove'] = 'Add',
+    ) -> rubpy.types.Update:
+        """
+        Perform actions on reactions to a specific message.
+
+        Parameters:
+        - object_guid (str): The GUID of the object associated with the message (e.g., user, group, channel).
+        - message_id (str): The ID of the message.
+        - reaction_id (int): The ID of the reaction.
+        - action (Literal['Add', 'Remove']): The action to perform on the reaction.
+
+        Returns:
+        - rubpy.types.Update: The updated information after performing the action on the message reaction.
+        """
+        input_params = {
+            'object_guid': object_guid,
+            'message_id': message_id,
+            'action': action,
+            'reaction_id': reaction_id,
+        }
+
+        return await self.builder(name='actionOnMessageReaction', input=input_params)
+
+
+===== FILE: auto_delete_message.py =====
+import rubpy
+import asyncio
+from typing import Union
+
+class AutoDeleteMessage:
+    """
+    Provides a method to automatically delete a message after a specified time.
+
+    Methods:
+    - auto_delete_message: Automatically delete a message after a specified time.
+
+    Attributes:
+    - self (rubpy.Client): The rubpy client instance.
+    """
+
+    async def auto_delete_message(
+            self: "rubpy.Client",
+            object_guid: str,
+            message_id: str,
+            time: Union[float, int],
+    ) -> rubpy.types.Update:
+        """
+        Automatically delete a message after a specified time.
+
+        Parameters:
+        - object_guid (str): The GUID of the object associated with the message (e.g., user, group, channel).
+        - message_id (str): The ID of the message to be deleted.
+        - time (Union[float, int]): The time delay (in seconds) before deleting the message.
+
+        Returns:
+        - rubpy.types.Update: The updated information after deleting the message.
+        """
+        await asyncio.sleep(time)
+        return await self.delete_messages(object_guid, message_id)
+
+
+===== FILE: create_poll.py =====
+from typing import Union
+from random import random
+import rubpy
+
+class CreatePoll:
+    """
+    Provides a method to create a poll message.
+
+    Methods:
+    - create_poll: Create a poll message with the specified parameters.
+
+    Attributes:
+    - self (rubpy.Client): The rubpy client instance.
+    """
+
+    async def create_poll(
+            self: "rubpy.Client",
+            object_guid: str,
+            question: str,
+            options: list,
+            type: str = 'Regular',
+            is_anonymous: bool = True,
+            allows_multiple_answers: bool = True,
+            correct_option_index: Union[int, str] = None,
+            explanation: str = None,
+            reply_to_message_id: Union[str, int] = 0,
+    ) -> rubpy.types.Update:
+        """
+        Create a poll message with the specified parameters.
+
+        Parameters:
+        - object_guid (str): The GUID of the object associated with the poll (e.g., user, group, channel).
+        - question (str): The question for the poll.
+        - options (list): A list of string values representing the poll options.
+        - type (str): The type of the poll, can be 'Regular' or 'Quiz'.
+        - is_anonymous (bool): Whether the poll is anonymous or not.
+        - allows_multiple_answers (bool): Whether the poll allows multiple answers or not.
+        - correct_option_index (Union[int, str]): The index or ID of the correct option for quiz-type polls.
+        - explanation (str): An explanation for the correct answer in quiz-type polls.
+        - reply_to_message_id (Union[str, int]): The ID of the message to reply to.
+
+        Returns:
+        - rubpy.types.Update: The updated information after creating the poll.
+        """
+        if len(options) <= 1:
+            raise ValueError('The `options` argument must have more than two string values.')
+
+        if type not in ('Quiz', 'Regular'):
+            raise ValueError('The `type` argument can only be in `["Quiz", "Regular"]`.')
+
+        input = {
+            'object_guid': object_guid,
+            'question': question,
+            'options': options,
+            'allows_multiple_answers': allows_multiple_answers,
+            'is_anonymous': is_anonymous,
+            'reply_to_message_id': reply_to_message_id,
+            'type': type,
+            'rnd': int(random() * 1e6 + 1),
+        }
+
+        if type == 'Quiz':
+            input['correct_option_index'] = correct_option_index
+            input['explanation'] =  explanation
+
+        return await self.builder('createPoll', input=input)
+
+
+===== FILE: delete_messages.py =====
+import rubpy
+from typing import Union
+
+class DeleteMessages:
+    """
+    Provides a method to delete messages.
+
+    Methods:
+    - delete_messages: Delete specified messages associated with the given object.
+
+    Attributes:
+    - self (rubpy.Client): The rubpy client instance.
+    """
+
+    async def delete_messages(
+            self: "rubpy.Client",
+            object_guid: str,
+            message_ids: Union[str, list],
+            type: str = 'Global',
+    ) -> rubpy.types.Update:
+        """
+        Delete specified messages associated with the given object.
+
+        Parameters:
+        - object_guid (str): The GUID of the object associated with the messages (e.g., user, group, channel).
+        - message_ids (Union[str, list]): The ID or list of IDs of the messages to be deleted.
+        - type (str): The type of deletion, can be 'Global' or 'Local'.
+
+        Returns:
+        - rubpy.types.Update: The updated information after deleting the messages.
+        """
+        if type not in ('Global', 'Local'):
+            raise ValueError('`type` argument can only be in ("Global", "Local").')
+
+        if isinstance(message_ids, str):
+            message_ids = [message_ids]
+
+        return await self.builder('deleteMessages',
+                                  input={
+                                      'object_guid': object_guid,
+                                      'message_ids': message_ids,
+                                      'type': type,
+                                  })
+
+
+===== FILE: edit_message.py =====
+from typing import Union
+import rubpy
+
+class EditMessage:
+    """
+    Provides a method to edit a message.
+
+    Methods:
+    - edit_message: Edit the specified message associated with the given object.
+
+    Attributes:
+    - self (rubpy.Client): The rubpy client instance.
+    """
+
+    async def edit_message(
+            self: "rubpy.Client",
+            object_guid: str,
+            message_id: Union[int, str],
+            text: str,
+            parse_mode: str = None,
+    ) -> rubpy.types.Update:
+        """
+        Edit the specified message associated with the given object.
+
+        Parameters:
+        - object_guid (str): The GUID of the object associated with the message (e.g., user, group, channel).
+        - message_id (Union[int, str]): The ID of the message to be edited.
+        - text (str): The new text content for the message.
+        - parse_mode (str): The parse mode for the text, can be 'markdown' or 'html'. Defaults to None.
+
+        Returns:
+        - rubpy.types.Update: The updated information after editing the message.
+        """
+        parse_mode = parse_mode or self.parse_mode
+        input = {
+            'object_guid': object_guid,
+            'message_id': str(message_id),
+            'text': text.strip(),
+            }
+
+        if isinstance(parse_mode, str):
+            markdown = self.markdown.to_metadata(self.markdown.to_markdown(text)) if parse_mode == 'html' else self.markdown.to_metadata(text)
+            input.update(markdown)
+
+        return await self.builder(name='editMessage',
+                                  input=input)
+
+
+===== FILE: forward_messages.py =====
+from typing import Union
+from random import random
+import rubpy
+
+class ForwardMessages:
+    """
+    Provides a method to forward messages from one object to another.
+
+    Methods:
+    - forward_messages: Forward specified messages from one object to another.
+
+    Attributes:
+    - self (rubpy.Client): The rubpy client instance.
+    """
+
+    async def forward_messages(
+            self: "rubpy.Client",
+            from_object_guid: str,
+            to_object_guid: str,
+            message_ids: Union[str, int, list],
+    ) -> rubpy.types.Update:
+        """
+        Forward specified messages from one object to another.
+
+        Parameters:
+        - from_object_guid (str): The GUID of the source object from which messages are forwarded.
+        - to_object_guid (str): The GUID of the destination object to which messages are forwarded.
+        - message_ids (Union[str, int, list]): The IDs of the messages to be forwarded. Can be a single ID or a list of IDs.
+
+        Returns:
+        - rubpy.types.Update: The updated information after forwarding the messages.
+        """
+        if not isinstance(message_ids, list):
+            message_ids = [str(message_ids)]
+
+        return await self.builder('forwardMessages',
+                                  input={
+                                      'from_object_guid': from_object_guid,
+                                      'to_object_guid': to_object_guid,
+                                      'message_ids': message_ids,
+                                      'rnd': int(random() * 1e6 + 1),
+                                  })
+
+
+===== FILE: get_message_reactions.py =====
+from typing import Optional
+import rubpy
+
+
+class GetMessageReactions:
+    async def get_message_reactions(
+        self: "rubpy.Client",
+        object_guid: str,
+        message_id: str,
+        start_id: Optional[str] = None,
+    ):
+        return await self.builder(
+            name="getMessageReactions",
+            input={
+                "object_guid": object_guid,
+                "message_id": message_id,
+                "start_id": start_id,
+            },
+        )
+
+
+===== FILE: get_message_share_url.py =====
+import rubpy
+
+class GetMessageShareUrl:
+    """
+    Provides a method to get the shareable URL of a specific message.
+
+    Methods:
+    - get_message_url: Get the shareable URL of a specific message.
+
+    Attributes:
+    - self (rubpy.Client): The rubpy client instance.
+    """
+
+    async def get_message_url(
+            self: "rubpy.Client",
+            object_guid: str,
+            message_id: str,
+    ) -> rubpy.types.Update:
+        """
+        Get the shareable URL of a specific message.
+
+        Parameters:
+        - object_guid (str): The GUID of the object to which the message belongs.
+        - message_id (str): The ID of the message for which to retrieve the shareable URL.
+
+        Returns:
+        - rubpy.types.Update: The shareable URL of the specified message.
+        """
+        input = dict(
+            object_guid=object_guid,
+            message_id=message_id,
+        )
+
+        return await self.builder(name='getMessageShareUrl',
+                                  input=input)
+
+
+===== FILE: get_messages.py =====
+import rubpy
+
+
+class GetMessages:
+    async def get_messages(
+        self: "rubpy.Client",
+        object_guid: str,
+        max_id: str,
+        limit: str,
+        sort: str = "FromMax",
+    ):
+        input: dict = {
+            "object_guid": object_guid,
+            "sort": sort,
+            "max_id": max_id,
+            "limit": limit,
+        }
+        return await self.builder("getMessages", input=input)
+
+
+===== FILE: get_messages_by_id.py =====
+from typing import Union
+import rubpy
+
+class GetMessagesByID:
+    """
+    Provides a method to retrieve messages by their IDs.
+
+    Methods:
+    - get_messages_by_id: Retrieve messages by their IDs.
+
+    Attributes:
+    - self (rubpy.Client): The rubpy client instance.
+    """
+
+    async def get_messages_by_id(
+            self: "rubpy.Client",
+            object_guid: str,
+            message_ids: Union[str, list],
+    ) -> rubpy.types.Update:
+        """
+        Retrieve messages by their IDs.
+
+        Parameters:
+        - object_guid (str): The GUID of the object to which the messages belong.
+        - message_ids (Union[str, list]): The ID or list of IDs of the messages to retrieve.
+
+        Returns:
+        - rubpy.types.Update: The retrieved messages identified by their IDs.
+        """
+        if isinstance(message_ids, str):
+            message_ids = [str(message_ids)]
+
+        return await self.builder('getMessagesByID',
+                                  input={
+                                      'object_guid': object_guid,
+                                      'message_ids': message_ids,
+                                  })
+
+
+===== FILE: get_messages_interval.py =====
+from typing import Union
+import rubpy
+
+class GetMessagesInterval:
+    """
+    Provides a method to retrieve messages in an interval around a middle message ID.
+
+    Methods:
+    - get_messages_interval: Retrieve messages in an interval around a middle message ID.
+
+    Attributes:
+    - self (rubpy.Client): The rubpy client instance.
+    """
+
+    async def get_messages_interval(
+            self: "rubpy.Client",
+            object_guid: str,
+            middle_message_id: Union[int, str],
+    ) -> rubpy.types.Update:
+        """
+        Retrieve messages in an interval around a middle message ID.
+
+        Parameters:
+        - object_guid (str): The GUID of the object to which the messages belong.
+        - middle_message_id (Union[int, str]): The middle message ID around which the interval is determined.
+
+        Returns:
+        - rubpy.types.Update: The retrieved messages in the specified interval.
+        """
+        return await self.builder('getMessagesInterval',
+                                  input={
+                                      'object_guid': object_guid,
+                                      'middle_message_id': str(middle_message_id),
+                                  })
+
+
+===== FILE: get_messages_updates.py =====
+import rubpy
+from time import time
+
+class GetMessagesUpdates:
+    """
+    Provides a method to get message updates for a specific object.
+
+    Methods:
+    - get_messages_updates: Get message updates for a specific object.
+
+    Attributes:
+    - self (rubpy.Client): The rubpy client instance.
+    """
+
+    async def get_messages_updates(
+            self: "rubpy.Client",
+            object_guid: str,
+            state: int = round(time()) - 150,
+    ) -> rubpy.types.Update:
+        """
+        Get message updates for a specific object.
+
+        Parameters:
+        - object_guid (str): The GUID of the object for which updates are requested.
+        - state (int): The state at which updates are requested. Defaults to a timestamp approximately 150 seconds ago.
+
+        Returns:
+        - rubpy.types.Update: The message updates for the specified object.
+        """
+        return await self.builder('getMessagesUpdates',
+                                  input=dict(
+                                      object_guid=object_guid,
+                                      state=int(state),
+                                  ))
+
+
+===== FILE: get_poll_option_voters.py =====
+import rubpy
+from typing import Union, Optional
+
+class GetPollOptionVoters:
+    """
+    Provides a method to get voters for a specific poll option.
+
+    Methods:
+    - get_poll_option_voters: Get voters for a specific poll option.
+
+    Attributes:
+    - self (rubpy.Client): The rubpy client instance.
+    """
+
+    async def get_poll_option_voters(
+            self: "rubpy.Client",
+            poll_id: str,
+            selection_index: Union[str, int],
+            start_id: Optional[str] = None,
+    ) -> rubpy.types.Update:
+        """
+        Get voters for a specific poll option.
+
+        Parameters:
+        - poll_id (str): The ID of the poll for which voters are requested.
+        - selection_index (Union[str, int]): The index of the poll option for which voters are requested.
+        - start_id (Optional[str]): The ID from which to start fetching voters. Defaults to None.
+
+        Returns:
+        - rubpy.types.Update: The voters for the specified poll option.
+        """
+        input = {'poll_id': poll_id,
+                 'selection_index': selection_index,
+                 'start_id': start_id,
+                }
+
+        return await self.builder(name='getPollOptionVoters', input=input)
+
+
+===== FILE: get_poll_status.py =====
+import rubpy
+
+class GetPollStatus:
+    """
+    Provides a method to get the status of a specific poll.
+
+    Methods:
+    - get_poll_status: Get the status of a specific poll.
+
+    Attributes:
+    - self (rubpy.Client): The rubpy client instance.
+    """
+
+    async def get_poll_status(
+            self: "rubpy.Client",
+            poll_id: str,
+    ) -> rubpy.types.Update:
+        """
+        Get the status of a specific poll.
+
+        Parameters:
+        - poll_id (str): The ID of the poll for which the status is requested.
+
+        Returns:
+        - rubpy.types.Update: The status of the specified poll.
+        """
+        return await self.builder(name='getPollStatus',
+                            input={
+                                'poll_id': poll_id,
+                            })
+
+
+===== FILE: reaction.py =====
+import rubpy
+
+class Reaction:
+    """
+    Provides a method to add a reaction to a specific message.
+
+    Methods:
+    - reaction: Add a reaction to a specific message.
+
+    Attributes:
+    - self (rubpy.Client): The rubpy client instance.
+    """
+
+    async def reaction(
+            self: "rubpy.Client",
+            object_guid: str,
+            message_id: str,
+            reaction_id: int,
+    ) -> rubpy.types.Update:
+        """
+        Add a reaction to a specific message.
+
+        Parameters:
+        - object_guid (str): The GUID of the object associated with the message.
+        - message_id (str): The ID of the message to which the reaction will be added.
+        - reaction_id (int): The ID of the reaction to be added.
+
+        Returns:
+        - rubpy.types.Update: The update indicating the success of adding the reaction.
+        """
+        return await self.action_on_message_reaction(
+            object_guid=object_guid,
+            message_id=message_id,
+            action='Add',
+            reaction_id=reaction_id,
+        )
+
+
+===== FILE: remove_reaction.py =====
+import rubpy
+
+class RemoveReaction:
+    """
+    Provides a method to remove a reaction from a specific message.
+
+    Methods:
+    - remove_reaction: Remove a reaction from a specific message.
+
+    Attributes:
+    - self (rubpy.Client): The rubpy client instance.
+    """
+
+    async def remove_reaction(
+            self: "rubpy.Client",
+            object_guid: str,
+            message_id: str,
+            reaction_id: int,
+    ) -> rubpy.types.Update:
+        """
+        Remove a reaction from a specific message.
+
+        Parameters:
+        - object_guid (str): The GUID of the object associated with the message.
+        - message_id (str): The ID of the message from which the reaction will be removed.
+        - reaction_id (int): The ID of the reaction to be removed.
+
+        Returns:
+        - rubpy.types.Update: The update indicating the success of removing the reaction.
+        """
+        return await self.action_on_message_reaction(
+            object_guid=object_guid,
+            message_id=message_id,
+            action='Remove',
+            reaction_id=reaction_id,
+        )
+
+
+===== FILE: request_send_file.py =====
+from typing import Union
+import rubpy
+
+class RequestSendFile:
+    """
+    Provides a method to request sending a file.
+
+    Methods:
+    - request_send_file: Request sending a file.
+
+    Attributes:
+    - self (rubpy.Client): The rubpy client instance.
+    """
+
+    async def request_send_file(
+            self: "rubpy.Client",
+            file_name: str,
+            size: Union[str, int, float],
+            mime: str = None,
+    ) -> rubpy.types.Update:
+        """
+        Request sending a file.
+
+        Parameters:
+        - file_name (str): The name of the file to be sent.
+        - size (Union[str, int, float]): The size of the file to be sent.
+        - mime (str, optional): The MIME type of the file. If None, it will be derived from the file name.
+
+        Returns:
+        - rubpy.types.Update: The update indicating the success of the file sending request.
+        """
+        input = {
+            'file_name': file_name,
+            'size': int(size),
+            'mime': file_name.split('.')[-1] if mime is None else mime
+        }
+        return await self.builder('requestSendFile', input=input)
+
+
+===== FILE: send_document.py =====
+from typing import Optional, Union
+from pathlib import Path
+import rubpy
+
+class SendDocument:
+    """
+    Provides a method to send a document.
+
+    Methods:
+    - send_document: Send a document.
+
+    Attributes:
+    - self (rubpy.Client): The rubpy client instance.
+    """
+
+    async def send_document(
+        self: "rubpy.Client",
+        object_guid: str,
+        document: Union[Path, bytes],
+        caption: Optional[str] = None,
+        reply_to_message_id: Optional[str] = None,
+        auto_delete: Optional[int] = None,
+        *args, **kwargs,
+    ) -> rubpy.types.Update:
+        """
+        Send a document.
+
+        Parameters:
+        - object_guid (str): The GUID of the recipient.
+        - document (Union[Path, bytes]): The document data.
+        - caption (Optional[str]): The caption for the document. Defaults to None.
+        - reply_to_message_id (Optional[str]): The ID of the message to which this is a reply. Defaults to None.
+        - auto_delete (Optional[int]): Auto-delete duration in seconds. Defaults to None.
+
+        Returns:
+        - rubpy.types.Update: The update indicating the success of the document sending.
+        """
+        return await self.send_message(
+            object_guid=object_guid,
+            text=caption,
+            reply_to_message_id=reply_to_message_id,
+            file_inline=document,
+            thumb=False,
+            auto_delete=auto_delete,
+            *args,
+            **kwargs,
+        )
+
+
+===== FILE: send_gif.py =====
+from typing import Union, Optional
+from pathlib import Path
+import rubpy
+
+class SendGif:
+    async def send_gif(
+        self: "rubpy.Client",
+        object_guid: str,
+        gif: Union[Path, bytes],
+        caption: Optional[str] = None,
+        reply_to_message_id: Optional[str] = None,
+        auto_delete: Optional[int] = None,
+        *args, **kwargs,
+    ) -> rubpy.types.Update:
+        """
+        Send a gif.
+
+        Args:
+            object_guid (str):
+                The GUID of the recipient.
+
+            gif (Path, bytes):
+                The gif data.
+
+            caption (str, optional):
+                The caption for the gif. Defaults to None.
+
+            reply_to_message_id (str, optional):
+                The ID of the message to which this is a reply. Defaults to None.
+
+            auto_delete (int, optional):
+                Auto-delete duration in seconds. Defaults to None.
+        """
+        return await self.send_message(
+            object_guid=object_guid,
+            text=caption,
+            reply_to_message_id=reply_to_message_id,
+            file_inline=gif,
+            type='Gif',
+            auto_delete=auto_delete,
+            *args, **kwargs
+        )
+
+
+===== FILE: send_message.py =====
+from ..utilities import thumbnail, audio
+from ...types import Update
+
+from typing import Optional, Union
+from asyncio import create_task
+from random import random
+from pathlib import Path
+from os import path
+
+import rubpy
+import aiohttp
+import aiofiles
+import mimetypes
+
+
+async def get_mime_from_url(session: "aiohttp.ClientSession", url: str):
+    async with session.head(url) as response:
+        content_type = response.content_type
+        if content_type:
+            return mimetypes.guess_extension(content_type.split(';')[0])
+
+
+class SendMessage:
+    """
+    Class to send messages with attachments.
+
+    Methods:
+    - send_message: Send a message with various optional parameters.
+
+    Attributes:
+    - self (rubpy.Client): The rubpy client instance.
+    """
+
+    async def send_message(
+        self: "rubpy.Client",
+        object_guid: str,
+        text: Optional[str] = None,
+        reply_to_message_id: Optional[str] = None,
+        file_inline: Optional[Union[Update, Path, bytes]] = None,
+        sticker: Optional[Union[Update, dict]] = None,
+        type: str = 'File',
+        is_spoil: bool = False,
+        thumb: bool = True,
+        audio_info: bool = True,
+        auto_delete: Optional[Union[int, float]] = None,
+        parse_mode: Optional[Union['rubpy.enums.ParseMode', str]] = None,
+        metadata: Optional[Union[Update, dict]] = None,
+        *args, **kwargs,
+    ) -> rubpy.types.Update:
+        """
+        Send a message with optional parameters.
+
+        Parameters:
+        - object_guid (str): The GUID of the recipient.
+        - text (Optional[str]): The text of the message. Defaults to None.
+        - reply_to_message_id (Optional[str]): The ID of the message to which this is a reply. Defaults to None.
+        - file_inline (Optional[Union[Update, Path, bytes]]): The file to be sent inline with the message. Defaults to None.
+        - sticker (Optional[Union[Update, dict]]): The sticker to be sent with the message. Defaults to None.
+        - type (str): The type of the message, e.g., 'File', 'Music', 'Voice', etc. Defaults to 'File'.
+        - is_spoil (bool): Whether the message should be marked as a spoiler. Defaults to False.
+        - thumb (bool): Whether to include a thumbnail. Defaults to True.
+        - auto_delete (Optional[Union[int, float]]): Auto-delete duration in seconds. Defaults to None.
+        - parse_mode (Optional[Union[ParseMode, str]]): The parse mode for the text. Defaults to None.
+        - args, kwargs: Additional arguments and keyword arguments.
+
+        Returns:
+        - rubpy.types.Update: The update indicating the success of the message sending.
+        """
+        if object_guid.lower() in ('me', 'cloud', 'self'):
+            object_guid = self.guid
+
+        input = dict(
+            object_guid=object_guid,
+            reply_to_message_id=reply_to_message_id,
+            rnd=int(random() * 1e6 + 1),
+        )
+
+        # Process text content and parse mode
+        if isinstance(text, str):
+            if metadata:
+                if 'metadata' in metadata:
+                    input.update(metadata)
+                else:
+                    input['metadata'] = metadata
+
+            input['text'] = text.strip()
+            parse_mode = parse_mode or self.parse_mode
+            if isinstance(parse_mode, str):
+                input.update(
+                    self.markdown.to_metadata(
+                        self.markdown.to_markdown(text))
+                    if parse_mode == 'html' else
+                    self.markdown.to_metadata(text)
+                )
+
+        # Process sticker content
+        if isinstance(sticker, (Update, dict)):
+            input['sticker'] = (
+                sticker.original_update
+                if isinstance(sticker, Update)
+                else sticker
+            )
+
+        # Process inline file content
+        if file_inline is not None and isinstance(file_inline, str):
+            if not file_inline.startswith('http'):
+                async with aiofiles.open(file_inline, 'rb') as file:
+                    kwargs['file_name'] = kwargs.get(
+                        'file_name', path.basename(file_inline))
+                    file_inline = await file.read()
+            else:
+                async with aiohttp.ClientSession(headers={'user-agent': self.user_agent}) as cs:
+                    mime = await get_mime_from_url(session=cs, url=file_inline)
+                    kwargs['file_name'] = kwargs.get(
+                        'file_name',
+                        ''.join([str(input['rnd']), mime if mime else ''.join(['.', type])])
+                    )
+                    async with cs.get(file_inline) as result:
+                        file_inline = await result.read()
+
+        if isinstance(file_inline, bytes):
+            # Process thumbnail
+            if type in ('Music', 'Voice'):
+                thumb = None
+                if audio_info is True:
+                    audio_info = audio.Audio.get_audio_info(file_inline)
+
+            if thumb:
+                if type in ('Video', 'Gif', 'VideoMessage'):
+                    thumb = thumbnail.MediaThumbnail.from_video(file_inline)
+                elif type == 'Image':
+                    thumb = thumbnail.MediaThumbnail.from_image(file_inline)
+
+            if thumb is not None and not hasattr(thumb, 'image'):
+                type = 'File'
+                thumb = None
+
+            # Upload the file
+            file_inline = await self.upload(file_inline, *args, **kwargs)
+
+            # Additional processing based on file type
+            if type == 'VideoMessage':
+                file_inline['is_round'] = True
+
+            file_inline['type'] = 'Video' if type == 'VideoMessage' else type
+            file_inline['time'] = kwargs.get('time', 1)
+            file_inline['width'] = kwargs.get('width', 200)
+            file_inline['height'] = kwargs.get('height', 200)
+            file_inline['music_performer'] = kwargs.get('performer', '')
+
+            # Process thumbnail for inline display
+            if isinstance(thumb, thumbnail.ResultMedia):
+                file_inline['time'] = thumb.seconds
+                file_inline['width'] = thumb.width
+                file_inline['height'] = thumb.height
+                file_inline['thumb_inline'] = thumb.to_base64()
+            
+            if isinstance(audio_info, audio.AudioResult):
+                file_inline['music_performer'] = kwargs.get('performer', audio_info.performer)
+                file_inline['time'] = kwargs.get('time', audio_info.duration if type == 'Music' else audio_info.duration * 1000)
+
+            # Finalize input for sending the message
+            file_inline['is_spoil'] = bool(is_spoil)
+
+        # Send the message
+        if file_inline is not None:
+            input['file_inline'] = file_inline if isinstance(file_inline, dict) else file_inline.to_dict
+            result = await self.builder('sendMessage', input=input)
+
+        else:
+            if 'text' in input:
+                chunks = [input['text'][i:i+4200] for i in range(0, len(input['text']), 4200)]
+                if not chunks:
+                    result = await self.builder('sendMessage', input=input)
+                else:
+                    for chunk in chunks:
+                        input['text'] = chunk.strip()
+                        result = await self.builder('sendMessage', input=input)
+
+        # Schedule auto-delete if specified
+        if isinstance(auto_delete, (int, float)):
+            create_task(self.auto_delete_message(
+                result.object_guid, result.message_id, auto_delete))
+
+        return result
+
+
+===== FILE: send_music.py =====
+from typing import Union, Optional
+from pathlib import Path
+import rubpy
+
+class SendMusic:
+    async def send_music(
+        self: "rubpy.Client",
+        object_guid: str,
+        music: Union[Path, bytes],
+        caption: Optional[str] = None,
+        reply_to_message_id: Optional[str] = None,
+        auto_delete: Optional[int] = None,
+        *args, **kwargs,
+    ) -> rubpy.types.Update:
+        """
+        Send a music.
+
+        Args:
+            object_guid (str):
+                The GUID of the recipient.
+
+            music (Path, bytes):
+                The music data.
+
+            caption (str, optional):
+                The caption for the music. Defaults to None.
+
+            reply_to_message_id (str, optional):
+                The ID of the message to which this is a reply. Defaults to None.
+
+            auto_delete (int, optional):
+                Auto-delete duration in seconds. Defaults to None.
+        """
+        return await self.send_message(
+            object_guid=object_guid,
+            text=caption,
+            reply_to_message_id=reply_to_message_id,
+            file_inline=music,
+            type='Music',
+            auto_delete=auto_delete,
+            *args, **kwargs
+        )
+
+
+===== FILE: send_photo.py =====
+from typing import Union, Optional
+from pathlib import Path
+import rubpy
+
+class SendPhoto:
+    async def send_photo(
+            self: "rubpy.Client",
+            object_guid: str,
+            photo: Union[Path, bytes],
+            caption: Optional[str] = None,
+            reply_to_message_id: Optional[str] = None,
+            is_spoil: bool = False,
+            auto_delete: Optional[int] = None,
+            *args, **kwargs,
+    ) -> rubpy.types.Update:
+        """
+        Send a photo.
+
+        Args:
+            object_guid (str):
+                The GUID of the recipient.
+
+            photo (Path, bytes):
+                The photo data.
+
+            caption (str, optional):
+                The caption for the photo. Defaults to None.
+
+            reply_to_message_id (str, optional):
+                The ID of the message to which this is a reply. Defaults to None.
+
+            is_spoil (bool, optional):
+                Whether the photo should be marked as a spoiler. Defaults to False.
+
+            auto_delete (int, optional):
+                Auto-delete duration in seconds. Defaults to None.
+        """
+
+        return await self.send_message(
+            object_guid=object_guid,
+            text=caption,
+            reply_to_message_id=reply_to_message_id,
+            file_inline=photo,
+            is_spoil=is_spoil,
+            type='Image',
+            auto_delete=auto_delete,
+            *args, **kwargs
+        )
+
+
+===== FILE: send_sticker.py =====
+import rubpy
+
+class SendSticker:
+    async def send_sticker(
+            self: "rubpy.Client",
+            object_guid: str,
+            emoji_character: str,
+            sticker_id: str,
+            sticker_set_id: str,
+            file: dict,
+            w_h_ratio: str = '1.0',
+            reply_to_message_id: str = None,
+            auto_delete: int = None,
+    ) -> "rubpy.types.Update":
+        """
+        Send a sticker.
+
+        Args:
+            - object_guid (str):
+                The GUID of the recipient.
+
+            - emoji_character (str):
+                The emoji character associated with the sticker.
+
+            - sticker_id (str):
+                The ID of the sticker.
+
+            - sticker_set_id (str):
+                The ID of the sticker set.
+
+            - file (dict):
+                The file data for the sticker.
+
+            - w_h_ratio (str, optional):
+                The width-to-height ratio of the sticker. Defaults to '1.0'.
+
+            - reply_to_message_id (str, optional):
+                The ID of the message to which this is a reply. Defaults to None.
+
+            - auto_delete (int, optional):
+                Auto-delete duration in seconds. Defaults to None.
+        """
+
+        if not isinstance(file, dict):
+            file = file.to_dict
+
+        data = {
+            'emoji_character': emoji_character,
+            'sticker_id': sticker_id,
+            'sticker_set_id': sticker_set_id,
+            'w_h_ratio': w_h_ratio,
+            'file': file,
+        }
+
+        return await self.send_message(
+            object_guid=object_guid,
+            sticker=data,
+            reply_to_message_id=reply_to_message_id,
+            auto_delete=auto_delete,
+        )
+
+
+===== FILE: send_video.py =====
+import rubpy
+
+from typing import Union, Optional
+from pathlib import Path
+
+class SendVideo:
+    async def send_video(
+            self: "rubpy.Client",
+            object_guid: str,
+            video: Union[Path, bytes],
+            caption: Optional[str] = None,
+            reply_to_message_id: Optional[str] = None,
+            is_spoil: bool = False,
+            auto_delete: Optional[int] = None, *args, **kwargs,
+    ) -> "rubpy.types.Update":
+        """
+        Send a video.
+
+        Args:
+            - object_guid (str):
+                The GUID of the recipient.
+
+            - video (Union[Path, bytes]):
+                The video data.
+
+            - caption (str, optional):
+                The caption for the video. Defaults to None.
+
+            - reply_to_message_id (str, optional):
+                The ID of the message to which this is a reply. Defaults to None.
+        """
+
+        return await self.send_message(
+            object_guid=object_guid,
+            text=caption,
+            reply_to_message_id=reply_to_message_id,
+            file_inline=video,
+            type='Video',
+            is_spoil=is_spoil,
+            auto_delete=auto_delete, *args, **kwargs)
+
+
+===== FILE: send_video_message.py =====
+import rubpy
+
+from typing import Optional, Union
+from pathlib import Path
+
+class SendVideoMessage:
+    async def send_video_message(
+            self: "rubpy.Client",
+            object_guid: str,
+            video_message: Union[Path, bytes],
+            caption: Optional[str] = None,
+            reply_to_message_id: Optional[str] = None,
+            auto_delete: Optional[int] = None, *args, **kwargs,
+    ) -> "rubpy.types.Update":
+        """
+        Send a video message.
+
+        Args:
+            - object_guid (str):
+                The GUID of the recipient.
+
+            - video_message (Union[Path, bytes]):
+                The video message data.
+
+            - caption (str, optional):
+                The caption for the video message. Defaults to None.
+
+            - reply_to_message_id (str, optional):
+                The ID of the message to which this is a reply. Defaults to None.
+
+            - auto_delete (int, optional):
+                Auto-delete duration in seconds. Defaults to None.
+        """
+
+        return await self.send_message(
+            object_guid=object_guid,
+            text=caption,
+            reply_to_message_id=reply_to_message_id,
+            file_inline=video_message,
+            type='VideoMessage',
+            auto_delete=auto_delete,
+            *args, **kwargs
+        )
+
+
+===== FILE: send_voice.py =====
+import rubpy
+
+from typing import Union, Optional
+from pathlib import Path
+
+class SendVoice:
+    async def send_voice(
+            self: "rubpy.Client",
+            object_guid: str,
+            voice: Union[Path, bytes],
+            caption: Optional[str] = None,
+            reply_to_message_id: Optional[str] = None,
+            auto_delete: Optional[int] = None, *args, **kwargs,
+    ) -> "rubpy.types.Update":
+        """
+        Send a voice.
+
+        Args:
+            object_guid (str):
+                The GUID of the recipient.
+
+            voice (Union[Path, bytes]):
+                The voice data.
+
+            caption (str, optional):
+                The caption for the voice. Defaults to None.
+
+            reply_to_message_id (str, optional):
+                The ID of the message to which this is a reply. Defaults to None.
+        """
+
+        # Add a file type check for voice messages
+        # if isinstance(voice, Path):
+        #     file_extension = voice.suffix.lower()
+        #     if file_extension not in ['.ogg', '.opus']:
+        #         raise ValueError(f"Unsupported file type for voice messages: {file_extension}")
+
+        return await self.send_message(object_guid=object_guid, text=caption, reply_to_message_id=reply_to_message_id, file_inline=voice, type='Voice', auto_delete=auto_delete, *args, **kwargs)
+
+
+===== FILE: set_pin_message.py =====
+from typing import Union, Literal
+import rubpy
+
+class SetPinMessage:
+    async def set_pin_message(
+            self,
+            object_guid: str,
+            message_id: Union[str, int],
+            action: Literal['Pin', 'Unpin'] = 'Pin',
+    ) -> rubpy.types.Update:
+        """
+        Set or unset a pin on a message.
+
+        Args:
+            - object_guid (str): The GUID of the recipient.
+            - message_id (Union[str, int]): The ID of the message to pin or unpin.
+            - action (Literal['Pin', 'Unpin']): The action to perform, either 'Pin' or 'Unpin'.
+
+        Returns:
+            - rubpy.types.Update: The update indicating the success of the operation.
+        """
+        if action not in ('Pin', 'Unpin'):
+            raise ValueError('The `action` argument can only be in `("Pin", "Unpin")`.')
+
+        return await self.builder('setPinMessage',
+                                  input={
+                                      'object_guid': object_guid,
+                                      'message_id': str(message_id),
+                                      'action': action,
+                                  })
+
+    async def set_pin(
+            self,
+            object_guid: str,
+            message_id: Union[str, int],
+    ) -> rubpy.types.Update:
+        """
+        Set a pin on a message.
+
+        Args:
+            - object_guid (str): The GUID of the recipient.
+            - message_id (Union[str, int]): The ID of the message to pin.
+
+        Returns:
+            - rubpy.types.Update: The update indicating the success of setting the pin.
+        """
+        return await self.set_pin_message(object_guid=object_guid,
+                                          message_id=message_id, action='Pin')
+
+    async def set_unpin(
+            self,
+            object_guid: str,
+            message_id: Union[str, int],
+    ) -> rubpy.types.Update:
+        """
+        Unset a pin on a message.
+
+        Args:
+            - object_guid (str): The GUID of the recipient.
+            - message_id (Union[str, int]): The ID of the message to unpin.
+
+        Returns:
+            - rubpy.types.Update: The update indicating the success of unsetting the pin.
+        """
+        return await self.set_pin_message(object_guid=object_guid,
+                                          message_id=message_id, action='Unpin')
+
+
+===== FILE: vote_poll.py =====
+from typing import Union
+import rubpy
+
+class VotePoll:
+    async def vote_poll(
+            self: "rubpy.Client",
+            poll_id: str,
+            selection_index: Union[str, int],
+    ) -> rubpy.types.Update:
+        """
+        Vote on a poll option.
+
+        Args:
+            poll_id (str): The ID of the poll.
+            selection_index (Union[str, int]): The index of the option to vote for.
+
+        Returns:
+            rubpy.types.Update: The update indicating the success of the vote.
+        """
+        return await self.builder('votePoll',
+                                  input={
+                                      'poll_id': poll_id,
+                                      'selection_index': int(selection_index),
+                                  })
+
+
+========================================
+TOTAL PYTHON FILES MERGED: 29
+========================================

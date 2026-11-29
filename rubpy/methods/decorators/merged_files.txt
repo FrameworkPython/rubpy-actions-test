@@ -1,0 +1,140 @@
+===== FILE: __init__.py =====
+from .on_message_updates import OnMessageUpdates
+from .on_remove_notifications import OnRemoveNotifications
+from .on_show_notifications import OnShowNotifications
+from .on_chat_updates import OnChatUpdates
+from .on_show_activities import OnShowActivities
+
+
+class Decorators(
+    OnMessageUpdates,
+    OnChatUpdates,
+    OnRemoveNotifications,
+    OnShowActivities,
+    OnShowNotifications,
+):
+    pass
+
+===== FILE: on_chat_updates.py =====
+import rubpy
+from ... import handlers
+
+class OnChatUpdates:
+    def on_chat_updates(
+            self: "rubpy.Client",
+            *args, **kwargs,
+    ):
+        def MetaHandler(func):
+            """
+            Decorator to register a function as a handler for chat updates.
+
+            Args:
+                func: The function to be registered as a handler.
+
+            Returns:
+                func: The original function.
+            """
+            self.add_handler(func, handlers.ChatUpdates(*args, **kwargs))
+            return func
+        return MetaHandler
+
+
+===== FILE: on_message_updates.py =====
+import rubpy
+from ... import handlers
+
+class OnMessageUpdates:
+    def on_message_updates(
+            self: "rubpy.Client",
+            *args, **kwargs,
+    ):
+        def MetaHandler(func):
+            """
+            Decorator to register a function as a handler for message updates.
+
+            Args:
+                func: The function to be registered as a handler.
+
+            Returns:
+                func: The original function.
+            """
+            self.add_handler(func, handlers.MessageUpdates(*args, **kwargs))
+            return func
+        return MetaHandler
+
+
+===== FILE: on_remove_notifications.py =====
+import rubpy
+from ... import handlers
+
+class OnRemoveNotifications:
+    def on_remove_notifications(
+            self: "rubpy.Client",
+            *args, **kwargs,
+    ):
+        def MetaHandler(func):
+            """
+            Decorator to register a function as a handler for remove notifications.
+
+            Args:
+                func: The function to be registered as a handler.
+
+            Returns:
+                func: The original function.
+            """
+            self.add_handler(func, handlers.RemoveNotifications(*args, **kwargs))
+            return func
+        return MetaHandler
+
+
+===== FILE: on_show_activities.py =====
+import rubpy
+from ... import handlers
+
+class OnShowActivities:
+    def on_show_activities(
+            self: "rubpy.Client",
+            *args, **kwargs,
+    ):
+        def MetaHandler(func):
+            """
+            Decorator to register a function as a handler for show activities.
+
+            Args:
+                func: The function to be registered as a handler.
+
+            Returns:
+                func: The original function.
+            """
+            self.add_handler(func, handlers.ShowActivities(*args, **kwargs))
+            return func
+        return MetaHandler
+
+
+===== FILE: on_show_notifications.py =====
+import rubpy
+from ... import handlers
+
+class OnShowNotifications:
+    def on_show_notifications(
+            self: "rubpy.Client",
+            *args, **kwargs,
+    ):
+        def MetaHandler(func):
+            """
+            Decorator to register a function as a handler for show notifications.
+
+            Args:
+                func: The function to be registered as a handler.
+
+            Returns:
+                func: The original function.
+            """
+            self.add_handler(func, handlers.ShowNotifications(*args, **kwargs))
+            return func
+        return MetaHandler
+
+
+========================================
+TOTAL PYTHON FILES MERGED: 6
+========================================

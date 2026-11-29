@@ -1,0 +1,494 @@
+===== FILE: __init__.py =====
+from .get_object_by_username import GetObjectByUsername
+from .search_global_objects import SearchGlobalObjects
+from .get_profile_link_items import GetProfileLinkItems
+from .ban_member import BanMember
+from .get_info import GetInfo
+from .join import Join
+from .get_related_objects import GetRelatedObjects
+from .get_transcription import GetTranscription
+from .user_is_admin import UserIsAdmin
+from .report_object import ReportObject
+from.transcribe_voice import TranscribeVoice
+from .get_join_links import GetJoinLinks
+from .create_join_link import CreateJoinLink
+from .get_join_requests import GetJoinRequests
+from .action_on_join_request import ActionOnJoinRequest
+from .get_time import GetTime
+
+class Exctras(
+    GetObjectByUsername,
+    SearchGlobalObjects,
+    GetProfileLinkItems,
+    BanMember,
+    GetInfo,
+    Join,
+    GetTime,
+    GetRelatedObjects,
+    GetTranscription,
+    UserIsAdmin,
+    ReportObject,
+    TranscribeVoice,
+    GetJoinLinks,
+    CreateJoinLink,
+    ActionOnJoinRequest,
+    GetJoinRequests,
+):
+    pass
+
+===== FILE: action_on_join_request.py =====
+import rubpy
+from typing import Literal, Dict, Any
+
+
+class ActionOnJoinRequest:
+    async def action_on_join_request(
+        self: "rubpy.Client",
+        object_guid: str,
+        user_guid: str,
+        action: Literal['Accept', 'Reject'] = 'Accept'
+    ) -> Dict[str, Any]:
+        """
+        انجام عملیات بر روی درخواست عضویت (تأیید یا رد).
+
+        Args:
+            object_guid (str): شناسه گروه یا کانال.
+            user_guid (str): شناسه کاربری درخواست‌دهنده.
+            action (Literal['Accept', 'Reject']): عملیات مورد نظر (پیش‌فرض 'Accept').
+
+        Returns:
+            dict: پاسخ API پس از انجام عملیات.
+
+        Raises:
+            ValueError: اگر action غیرمجاز باشد.
+        """
+        if action not in {'Accept', 'Reject'}:
+            raise ValueError('`action` must be either "Accept" or "Reject".')
+
+        object_type = 'Group' if object_guid.startswith('g0') else 'Channel'
+
+        data = {
+            'object_guid': object_guid,
+            'object_type': object_type,
+            'user_guid': user_guid,
+            'action': action,
+        }
+
+        return await self.builder('actionOnJoinRequest', input=data)
+
+
+===== FILE: ban_member.py =====
+import rubpy
+
+class BanMember:
+    async def ban_member(
+            self: "rubpy.Client",
+            object_guid: str,
+            member_guid: str,
+    ) -> rubpy.types.Update:
+        """
+        Ban a member from a group or channel.
+
+        Args:
+            object_guid (str): The GUID of the group or channel.
+            member_guid (str): The GUID of the member to be banned.
+
+        Returns:
+            rubpy.types.Update: The update after banning the member.
+        """
+        if object_guid.startswith('g0'):
+            return await self.ban_group_member(object_guid, member_guid)
+        elif object_guid.startswith('c0'):
+            return await self.ban_channel_member(object_guid, member_guid)
+
+
+===== FILE: create_join_link.py =====
+from typing import Optional, Dict, Any
+import rubpy
+
+
+class CreateJoinLink:
+    async def create_join_link(
+        self: "rubpy.Client",
+        object_guid: str,
+        expire_time: Optional[int] = None,
+        request_needed: bool = False,
+        title: Optional[str] = None,
+        usage_limit: int = 0,
+    ) -> Dict[str, Any]:
+        """
+        ساخت لینک دعوت برای گروه یا کانال.
+
+        Args:
+            object_guid (str): شناسه گروه یا کانال.
+            expire_time (Optional[int]): زمان انقضا لینک به ثانیه (اختیاری).
+            request_needed (bool): آیا پذیرش درخواست عضویت دستی باشد یا خیر.
+            title (Optional[str]): عنوان لینک (اختیاری).
+            usage_limit (int): محدودیت تعداد استفاده از لینک.
+
+        Returns:
+            dict: پاسخ API شامل لینک ایجاد شده.
+        
+        Raises:
+            ValueError: اگر مقدار `request_needed` بولی نباشد.
+        """
+        if not isinstance(request_needed, bool):
+            raise ValueError('`request_needed` must be of boolean type only')
+
+        data = {
+            "object_guid": object_guid,
+            "request_needed": request_needed,
+            "usage_limit": usage_limit,
+        }
+
+        if isinstance(expire_time, int):
+            data["expire_time"] = expire_time
+
+        if isinstance(title, str):
+            data["title"] = title
+
+        return await self.builder("createJoinLink", input=data)
+
+
+===== FILE: get_info.py =====
+import rubpy
+
+class GetInfo:
+    async def get_info(
+            self: "rubpy.Client",
+            object_guid: str = None,
+            username: str = None,
+    ) -> rubpy.types.Update:
+        """
+        Get information about a user, group, or channel.
+
+        Args:
+            object_guid (str, optional): The GUID of the object (user, group, or channel).
+            username (str, optional): The username of the object.
+
+        Returns:
+            rubpy.types.Update: The update containing information about the object.
+        """
+        if isinstance(object_guid, str):
+            if object_guid.startswith('c0'):
+                return await self.get_channel_info(object_guid)
+            elif object_guid.startswith('u0'):
+                return await self.get_user_info(object_guid)
+            elif object_guid.startswith('g0'):
+                return await self.get_group_info(object_guid)
+            elif object_guid.startswith('b0'):
+                return await self.get_bot_info(object_guid)
+
+        if isinstance(username, str):
+            return await self.get_object_by_username(username)
+
+
+===== FILE: get_join_links.py =====
+import rubpy
+
+
+class GetJoinLinks:
+    async def get_join_links(self: "rubpy.Client", object_guid: str) -> dict:
+        """
+        دریافت لینک‌های پیوستن به یک گروه/کانال خاص بر اساس object_guid.
+
+        Args:
+            object_guid (str): شناسه گروه یا کانال
+
+        Returns:
+            dict: پاسخ API شامل لینک‌های پیوستن
+        """
+        return await self.builder('getJoinLinks', input={'object_guid': object_guid})
+
+
+===== FILE: get_join_requests.py =====
+import rubpy
+
+
+class GetJoinRequests:
+    async def get_join_requests(self: "rubpy.Client", object_guid: str) -> dict:
+        """
+        دریافت درخواست‌های عضویت در گروه یا کانال مشخص‌شده.
+
+        Args:
+            object_guid (str): شناسه‌ی گروه یا کانال
+
+        Returns:
+            dict: پاسخ API شامل درخواست‌های عضویت
+        """
+        return await self.builder('getJoinRequests', input={'object_guid': object_guid})
+
+
+===== FILE: get_object_by_username.py =====
+import rubpy
+
+class GetObjectByUsername:
+    async def get_object_by_username(
+            self: "rubpy.Client",
+            username: str,
+    ) -> rubpy.types.Update:
+        """
+        Get an object (user, group, or channel) by its username.
+
+        Args:
+            username (str): The username of the object.
+
+        Returns:
+            rubpy.types.Update: The update containing information about the object.
+        """
+        username = username.replace('@', '')
+        return await self.builder('getObjectByUsername',
+                                  input={
+                                      'username': username,
+                                  })
+
+
+===== FILE: get_profile_link_items.py =====
+import rubpy
+
+class GetProfileLinkItems:
+    async def get_profile_link_items(
+            self: "rubpy.Client",
+            object_guid: str,
+    ) -> rubpy.types.Update:
+        """
+        Get profile link items for a given object.
+
+        Args:
+            object_guid (str): The GUID of the object.
+
+        Returns:
+            rubpy.types.Update: The update containing information about profile link items.
+        """
+        return await self.builder('getProfileLinkItems', input=dict(object_guid=object_guid))
+
+
+===== FILE: get_related_objects.py =====
+import rubpy
+
+class GetRelatedObjects:
+    async def get_related_objects(
+            self: "rubpy.Client",
+            object_guid: str,
+    ) -> rubpy.types.Update:
+        """
+        Get related objects for a given object.
+
+        Args:
+            object_guid (str): The GUID of the object.
+
+        Returns:
+            rubpy.types.Update: The update containing information about related objects.
+        """
+        return await self.builder(name='getRelatedObjects', input=dict(object_guid=object_guid))
+
+
+===== FILE: get_time.py =====
+import rubpy
+
+class GetTime:
+    async def get_time(self: "rubpy.Client"):
+        return await self.builder("getTime")
+
+===== FILE: get_transcription.py =====
+import rubpy
+from typing import Union
+
+class GetTranscription:
+    async def get_transcription(
+            self: "rubpy.Client",
+            message_id: Union[str, int],
+            transcription_id: str,
+    ) -> rubpy.types.Update:
+        """
+        Get transcription for a specific message.
+
+        Args:
+            message_id (Union[str, int]): The ID of the message.
+            transcription_id (str): The ID of the transcription.
+
+        Returns:
+            rubpy.types.Update: The update containing the requested transcription.
+        """
+        data = dict(
+            message_id=int(message_id),
+            transcription_id=transcription_id,
+        )
+
+        return await self.builder(name='getTranscription', input=data)
+
+
+===== FILE: join.py =====
+import rubpy
+
+class Join:
+    async def join_chat(
+            self: "rubpy.Client",
+            chat: str,
+    ) -> rubpy.types.Update:
+        """
+        Join a chat using its identifier or link.
+
+        Args:
+            chat (str): The identifier or link of the chat.
+
+        Returns:
+            rubpy.types.Update: The update containing information about the joined chat.
+        """
+        if chat.startswith('c0'):
+            return await self.join_channel_action(chat, 'Join')
+        else:
+            if '@' not in chat:
+                return await self.join_group(chat)
+            else:
+                return await self.join_channel_by_link(chat)
+
+
+===== FILE: leave_chat.py =====
+import rubpy
+
+class LeaveChat:
+    async def leave_chat(
+            self: "rubpy.Client",
+            object_guid: str,
+    ) -> rubpy.types.Update:
+        """
+        Leave a chat (channel or group).
+
+        Args:
+            object_guid (str): The identifier of the chat (channel or group).
+
+        Returns:
+            rubpy.types.Update: The update containing information about leaving the chat.
+        """
+        if object_guid.startswith('c0'):
+            return await self.join_channel_action(object_guid, 'Remove')
+        elif object_guid.startswith('g0'):
+            return await self.leave_group(object_guid)
+
+
+===== FILE: report_object.py =====
+import rubpy
+
+class ReportObject:
+    async def report_object(
+            self: "rubpy.Client",
+            object_guid: str,
+            report_type: "rubpy.enums.ReportType",
+            description: str = None,
+            message_id: str = None,
+            report_type_object: "rubpy.enums.ReportTypeObject" = 'Object',
+    ) -> rubpy.types.Update:
+        """
+        Report an object (user, channel, group, etc.) for a specific reason.
+
+        Args:
+            object_guid (str): The identifier of the object to be reported.
+            report_type (rubpy.enums.ReportType): The type of report.
+            description (str, optional): Additional description for the report.
+            report_type_object (str, optional): The type of object being reported.
+
+        Returns:
+            rubpy.types.Update: The update containing information about the report.
+        """
+        input = dict(
+            object_guid=object_guid,
+            report_description=description,
+            report_type=report_type,
+            report_type_object=report_type_object,
+        )
+
+        if message_id is not None:
+            input['message_id'] = message_id
+
+        return await self.builder(
+            name='reportObject',
+            input=input,
+        )
+
+
+===== FILE: search_global_objects.py =====
+import rubpy
+
+class SearchGlobalObjects:
+    async def search_global_objects(
+            self: "rubpy.Client",
+            search_text: str,
+    ) -> rubpy.types.Update:
+        """
+        Search for global objects (users, channels, etc.) based on the given search text.
+
+        Args:
+            search_text (str): The text to search for.
+
+        Returns:
+            rubpy.types.Update: The update containing search results.
+        """
+        return await self.builder('searchGlobalObjects',
+                                  input={
+                                      'search_text': search_text,
+                                  })
+
+
+===== FILE: transcribe_voice.py =====
+import rubpy
+
+class TranscribeVoice:
+    async def transcribe_voice(
+            self: "rubpy.Client",
+            object_guid: str,
+            message_id: str,
+    ) -> rubpy.types.Update:
+        """
+        Transcribes voice messages.
+
+        Parameters:
+            - object_guid (str): The GUID of the object (chat, channel, or group) containing the voice message.
+            - message_id (str): The ID of the voice message.
+
+        Returns:
+            rubpy.types.Update: The transcription result.
+        """
+        return await self.builder(
+            name='transcribeVoice',
+            input=dict(object_guid=object_guid, message_id=message_id)
+        )
+
+
+===== FILE: user_is_admin.py =====
+import rubpy
+
+class UserIsAdmin:
+    async def user_is_admin(
+            self: "rubpy.Client",
+            object_guid: str,
+            user_guid: str,
+    ) -> bool:
+        """
+        Checks if a user is an admin in a group or channel.
+
+        Args:
+            object_guid (str): The GUID of the group or channel.
+            user_guid (str): The GUID of the user.
+
+        Returns:
+            bool: True if the user is an admin, False otherwise.
+        """
+        has_continue = True
+        next_start_id = None
+
+        while has_continue:
+            result = await self.get_group_admin_members(object_guid, next_start_id) if object_guid.startswith('g0') else await self.get_channel_admin_members(object_guid, next_start_id)
+            has_continue = result.has_continue
+            next_start_id = result.next_start_id
+
+            for user in result.in_chat_members:
+                if user_guid == user.member_guid:
+                    return True
+
+        return False
+
+
+========================================
+TOTAL PYTHON FILES MERGED: 18
+========================================

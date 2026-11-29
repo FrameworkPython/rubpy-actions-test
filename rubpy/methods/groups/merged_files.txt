@@ -1,0 +1,758 @@
+===== FILE: __init__.py =====
+from .add_group import AddGroup
+from .add_group_members import AddGroupMembers
+from .ban_group_member import BanGroupMember
+from .create_group_voice_chat import CreateGroupVoiceChat
+from .delete_no_access_group_chat import DeleteNoAccessGroupChat
+from .edit_group_info import EditGroupInfo
+from .get_banned_group_members import GetBannedGroupMembers
+from .get_group_admin_access_list import GetGroupAdminAccessList
+from .get_group_admin_members import GetGroupAdminMembers
+from .get_group_all_members import GetGroupAllMembers
+from .get_group_default_access import GetGroupDefaultAccess
+from .get_group_info import GetGroupInfo
+from .get_group_link import GetGroupLink
+from .get_group_mention_list import GetGroupMentionList
+from .get_group_voice_chat_updates import GetGroupVoiceChatUpdates
+from .group_preview_by_join_link import GroupPreviewByJoinLink
+from .join_group import JoinGroup
+from .leave_group import LeaveGroup
+from .leave_group_voice_chat import LeaveGroupVoiceChat
+from .remove_group import RemoveGroup
+from .set_group_admin import SetGroupAdmin
+from .set_group_default_access import SetGroupDefaultAccess
+from .set_group_link import SetGroupLink
+from .set_group_voice_chat_setting import SetGroupVoiceChatSetting
+from .get_group_online_count import GetGroupOnlineCount
+
+
+class Groups(
+    AddGroup,
+    AddGroupMembers,
+    BanGroupMember,
+    CreateGroupVoiceChat,
+    DeleteNoAccessGroupChat,
+    EditGroupInfo,
+    GetBannedGroupMembers,
+    GetGroupAdminAccessList,
+    GetGroupAdminMembers,
+    GetGroupAllMembers,
+    GetGroupDefaultAccess,
+    GetGroupInfo,
+    GetGroupLink,
+    GetGroupMentionList,
+    GetGroupVoiceChatUpdates,
+    GroupPreviewByJoinLink,
+    JoinGroup,
+    LeaveGroup,
+    LeaveGroupVoiceChat,
+    RemoveGroup,
+    SetGroupAdmin,
+    SetGroupDefaultAccess,
+    SetGroupLink,
+    SetGroupVoiceChatSetting,
+    GetGroupOnlineCount,
+):
+    pass
+
+===== FILE: add_group.py =====
+import rubpy
+from typing import Union, List, Optional
+
+class AddGroup:
+    async def add_group(
+            self: "rubpy.Client",
+            title: str,
+            member_guids: Union[str, List[str]],
+            description: Optional[str] = None,
+    ) -> rubpy.types.Update:
+        """
+        Add a new group.
+
+        Args:
+        - title (str): The title of the group.
+        - member_guids (Union[str, List[str]]): A single member GUID or a list of member GUIDs to be added to the group.
+        - description (Optional[str]): Description of the group (optional).
+
+        Returns:
+        - rubpy.types.Update: The result of the API call.
+        """
+        if isinstance(member_guids, str):
+            member_guids = [member_guids]
+
+        input_data = {
+            'title': title,
+            'member_guids': member_guids,
+            'description': description,
+        }
+
+        return await self.builder('addGroup', input=input_data)
+
+
+===== FILE: add_group_members.py =====
+import rubpy
+from typing import Union
+
+class AddGroupMembers:
+    async def add_group_members(
+            self: "rubpy.Client",
+            group_guid: str,
+            member_guids: Union[str, list],
+    ) -> "rubpy.types.Update":
+        """
+        Adds one or more members to a group.
+
+        Args:
+            group_guid (str): The GUID of the group.
+            member_guids (Union[str, list]): A single member GUID or a list of member GUIDs to be added.
+
+        Returns:
+            rubpy.types.Update: An update object indicating the result of the operation.
+        """
+        if isinstance(member_guids, str):
+            member_guids = [member_guids]
+
+        return await self.builder('addGroupMembers',
+                                  input={
+                                      'group_guid': group_guid,
+                                      'member_guids': member_guids,
+                                  })
+
+
+===== FILE: ban_group_member.py =====
+import rubpy
+from typing import Optional
+
+class BanGroupMember:
+    async def ban_group_member(
+            self: "rubpy.Client",
+            group_guid: str,
+            member_guid: str,
+            action: Optional[str] = 'Set',
+    ) -> rubpy.types.Update:
+        """
+        Ban or unban a member from a group.
+
+        Args:
+        - group_guid (str): The GUID of the group.
+        - member_guid (str): The GUID of the member to be banned or unbanned.
+        - action (str): The action to perform. Should be either 'Set' (ban) or 'Unset' (unban).
+        
+        Returns:
+        - rubpy.types.Update: The result of the API call.
+        
+        Raises:
+        - ValueError: If the `action` argument is not 'Set' or 'Unset'.
+        """
+        if action not in ["Set", "Unset"]:
+            raise ValueError('`action` argument can only be in `["Set", "Unset"]`.')
+
+        return await self.builder('banGroupMember',
+                                  input={
+                                      'group_guid': group_guid,
+                                      'member_guid': member_guid,
+                                      'action': action,
+                                  })
+
+
+===== FILE: create_group_voice_chat.py =====
+import rubpy
+
+class CreateGroupVoiceChat:
+    async def create_group_voice_chat(
+            self: "rubpy.Client",
+            group_guid: str,
+    ) -> rubpy.types.Update:
+        """
+        Create a voice chat in a group.
+
+        Args:
+        - group_guid (str): The GUID of the group.
+
+        Returns:
+        - rubpy.types.Update: The result of the API call.
+        """
+        return await self.builder('createGroupVoiceChat',
+                                  input={
+                                      'chat_guid': group_guid,
+                                  })
+
+
+===== FILE: delete_no_access_group_chat.py =====
+import rubpy
+
+class DeleteNoAccessGroupChat:
+    async def delete_no_access_group_chat(
+            self: "rubpy.Client",
+            group_guid: str,
+    ) -> rubpy.types.Update:
+        """
+        Delete a group chat that has no access.
+
+        Args:
+        - group_guid (str): The GUID of the group.
+
+        Returns:
+        - rubpy.types.Update: The result of the API call.
+        """
+        return await self.builder('deleteNoAccessGroupChat',
+                                  input={
+                                      'group_guid': group_guid,
+                                  })
+
+
+===== FILE: edit_group_info.py =====
+from typing import Optional, Union, Dict
+import rubpy
+
+class EditGroupInfo:
+    async def edit_group_info(
+            self: "rubpy.Client",
+            group_guid: str,
+            title: Optional[str] = None,
+            description: Optional[str] = None,
+            slow_mode: Optional[str] = None,
+            event_messages: Optional[bool] = None,
+            chat_reaction_setting: Optional[Dict[str, Union[str, int]]] = None,
+            chat_history_for_new_members: Optional[str] = None,
+    ) -> rubpy.types.Update:
+        """
+        Edit the information of a group.
+
+        Args:
+        - group_guid (str): The GUID of the group.
+        - title (Optional[str]): The new title for the group.
+        - description (Optional[str]): The new description for the group.
+        - slow_mode (Optional[str]): The new slow mode setting for the group.
+        - event_messages (Optional[bool]): Enable or disable event messages for the group.
+        - chat_reaction_setting (Optional[Dict[str, Union[str, int]]]): The new chat reaction setting.
+        - chat_history_for_new_members (Optional[str]): The new chat history setting for new members.
+
+        Returns:
+        - rubpy.types.Update: The result of the API call.
+        """
+        updated_parameters = []
+        input_data = {'group_guid': group_guid}
+
+        if title is not None:
+            input_data['title'] = title
+            updated_parameters.append('title')
+
+        if description is not None:
+            input_data['description'] = description
+            updated_parameters.append('description')
+
+        if slow_mode is not None:
+            input_data['slow_mode'] = slow_mode
+            updated_parameters.append('slow_mode')
+
+        if event_messages is not None:
+            input_data['event_messages'] = event_messages
+            updated_parameters.append('event_messages')
+
+        if chat_reaction_setting is not None:
+            input_data['chat_reaction_setting'] = chat_reaction_setting
+            updated_parameters.append('chat_reaction_setting')
+
+        if chat_history_for_new_members is not None:
+            if chat_history_for_new_members not in ('Hidden', 'Visible'):
+                raise ValueError('`chat_history_for_new_members` argument can only be in `["Hidden", "Visible"]`.')
+
+            input_data['chat_history_for_new_members'] = chat_history_for_new_members
+            updated_parameters.append('chat_history_for_new_members')
+
+        input_data['updated_parameters'] = updated_parameters
+        return await self.builder('editGroupInfo', input=input_data)
+
+
+===== FILE: get_banned_group_members.py =====
+import rubpy
+
+class GetBannedGroupMembers:
+    async def get_banned_group_members(
+            self: "rubpy.Client",
+            group_guid: str,
+            start_id: str = None,
+    ) -> rubpy.types.Update:
+        """
+        Get the list of banned members in a group.
+
+        Args:
+        - group_guid (str): The GUID of the group.
+        - start_id (Optional[str]): The starting ID for fetching results.
+
+        Returns:
+        - rubpy.types.Update: The result of the API call.
+        """
+        return await self.builder('getBannedGroupMembers',
+                                  input={
+                                      'group_guid': group_guid,
+                                      'start_id': start_id,
+                                  })
+
+
+===== FILE: get_group_admin_access_list.py =====
+import rubpy
+
+class GetGroupAdminAccessList:
+    async def get_group_admin_access_list(
+            self: "rubpy.Client",
+            group_guid: str,
+            member_guid: str,
+    ) -> rubpy.types.Update:
+        """
+        Get the admin access list for a member in a group.
+
+        Args:
+        - group_guid (str): The GUID of the group.
+        - member_guid (str): The GUID of the member for whom admin access is being checked.
+
+        Returns:
+        - rubpy.types.Update: The result of the API call.
+        """
+        return await self.builder('getGroupAdminAccessList',
+                                  input={
+                                      'group_guid': group_guid,
+                                      'member_guid': member_guid,
+                                  })
+
+
+===== FILE: get_group_admin_members.py =====
+import rubpy
+
+class GetGroupAdminMembers:
+    async def get_group_admin_members(
+            self: "rubpy.Client",
+            group_guid: str,
+            start_id: str=None,
+    ) -> rubpy.types.Update:
+        """
+        Get the list of admin members in a group.
+
+        Args:
+        - group_guid (str): The GUID of the group.
+        - start_id (str, optional): The starting ID for pagination. Defaults to None.
+
+        Returns:
+        - rubpy.types.Update: The result of the API call.
+        """
+        return await self.builder('getGroupAdminMembers',
+                                  input={
+                                      'group_guid': group_guid,
+                                      'start_id': start_id,
+                                  })
+
+
+===== FILE: get_group_all_members.py =====
+import rubpy
+
+class GetGroupAllMembers:
+    async def get_group_all_members(
+            self: "rubpy.Client",
+            group_guid: str,
+            search_text: str = None,
+            start_id: str = None,
+    ) -> rubpy.types.Update:
+        """
+        Get all members of a group.
+
+        Args:
+        - group_guid (str): The GUID of the group.
+        - search_text (str, optional): Search text for filtering members. Defaults to None.
+        - start_id (str, optional): The starting ID for pagination. Defaults to None.
+
+        Returns:
+        - InChatMembers: Object containing information about the group members.
+        """
+        return await self.builder('getGroupAllMembers',
+                                    input={
+                                        'group_guid': group_guid,
+                                        'search_text': search_text,
+                                        'start_id': start_id,
+                                    })
+
+
+===== FILE: get_group_default_access.py =====
+import rubpy
+
+class GetGroupDefaultAccess:
+    async def get_group_default_access(
+            self,
+            group_guid: str,
+    ) -> rubpy.types.Update:
+        """
+        Get the default access settings for a group.
+
+        Args:
+        - group_guid (str): The GUID of the group.
+
+        Returns:
+        - rubpy.types.Update: Update object containing information about the default access settings.
+        """
+        return await self.builder('getGroupDefaultAccess',
+                                  input={
+                                      'group_guid': group_guid,
+                                  })
+
+
+===== FILE: get_group_info.py =====
+import rubpy
+
+class GetGroupInfo:
+    async def get_group_info(
+            self,
+            group_guid: str,
+    ) -> rubpy.types.Update:
+        """
+        Get information about a group.
+
+        Args:
+        - group_guid (str): The GUID of the group.
+
+        Returns:
+        - rubpy.types.Update: Update object containing information about the group.
+        """
+        return await self.builder('getGroupInfo',
+                                  input={
+                                      'group_guid': group_guid,
+                                  })
+
+
+===== FILE: get_group_link.py =====
+import rubpy
+
+class GetGroupLink:
+    async def get_group_link(
+            self,
+            group_guid: str,
+    ) -> rubpy.types.Update:
+        """
+        Get the link associated with a group.
+
+        Args:
+        - group_guid (str): The GUID of the group.
+
+        Returns:
+        - rubpy.types.Update: Update object containing the group link.
+        """
+        return await self.builder('getGroupLink',
+                                  input={
+                                      'group_guid': group_guid,
+                                  })
+
+
+===== FILE: get_group_mention_list.py =====
+import rubpy
+
+class GetGroupMentionList:
+    async def get_group_mention_list(
+            self,
+            group_guid: str,
+            search_mention: str = None,
+    ) -> rubpy.types.Update:
+        """
+        Get the mention list for a group.
+
+        Args:
+        - group_guid (str): The GUID of the group.
+        - search_mention (str, optional): Search text for mentions.
+
+        Returns:
+        - rubpy.types.Update: Update object containing the group mention list.
+        """
+        return await self.builder('getGroupMentionList',
+                                  input={
+                                      'group_guid': group_guid,
+                                      'search_mention': search_mention,
+                                  })
+
+
+===== FILE: get_group_online_count.py =====
+import rubpy
+
+
+class GetGroupOnlineCount:
+    async def get_group_online_count(self: "rubpy.Client", group_guid: str):
+        return await self.builder('getGroupOnlineCount', input=dict(group_guid=group_guid))
+
+===== FILE: get_group_voice_chat_updates.py =====
+import rubpy
+from time import time
+
+class GetGroupVoiceChatUpdates:
+    async def get_group_voice_chat_updates(
+            self: "rubpy.Client",
+            group_guid: str,
+            voice_chat_id: str,
+            state: int=None,
+    ) -> rubpy.types.Update:
+        """
+        Get voice chat updates for a group.
+
+        Args:
+        - group_guid (str): The GUID of the group.
+        - voice_chat_id (str): The ID of the voice chat.
+        - state (int, optional): The state for updates. If not provided, it defaults to the current time.
+
+        Returns:
+        - rubpy.types.Update: Update object containing the group voice chat updates.
+        """
+        if state is None:
+            state = round(time()) - 150
+
+        return await self.builder('getGroupVoiceChatUpdates',
+                                  input={
+                                      'group_guid': group_guid,
+                                      'voice_chat_id': voice_chat_id,
+                                      'state': int(state),
+                                  })
+
+
+===== FILE: group_preview_by_join_link.py =====
+import rubpy
+
+class GroupPreviewByJoinLink:
+    async def group_preview_by_join_link(
+            self: "rubpy.Client",
+            link: str,
+    ) -> rubpy.types.Update:
+        """
+        Get group preview by join link.
+
+        Args:
+        - link (str): The join link or hash link.
+
+        Returns:
+        - rubpy.types.Update: Update object containing the group preview information.
+        """
+        if '/' in link:
+            link = link.split('/')[-1]
+
+        return await self.builder('groupPreviewByJoinLink',
+                                  input={
+                                      'hash_link': link,
+                                  })
+
+
+===== FILE: join_group.py =====
+import rubpy
+
+class JoinGroup:
+    async def join_group(
+            self: "rubpy.Client",
+            link: str,
+    ) -> rubpy.types.Update:
+        """
+        Join a group using the provided link.
+
+        Args:
+        - link (str): The group link or hash link.
+
+        Returns:
+        - rubpy.types.Update: Update object confirming the group join action.
+        """
+        if '/' in link:
+            link = link.split('/')[-1]
+
+        return await self.builder('joinGroup',
+                                  input={
+                                      'hash_link': link,
+                                  })
+
+
+===== FILE: leave_group.py =====
+import rubpy
+
+class LeaveGroup:
+    async def leave_group(
+            self: "rubpy.Client",
+            group_guid: str,
+    ) -> rubpy.types.Update:
+        """
+        Leave a group.
+
+        Args:
+        - group_guid (str): The GUID of the group.
+
+        Returns:
+        - rubpy.types.Update: Update object confirming the leave group action.
+        """
+        return await self.builder('leaveGroup', input={'group_guid': group_guid})
+
+
+===== FILE: leave_group_voice_chat.py =====
+import rubpy
+
+class LeaveGroupVoiceChat:
+    async def leave_group_voice_chat(
+            self: "rubpy.Client",
+            group_guid: str,
+            voice_chat_id: str,
+    ) -> rubpy.types.Update:
+        """
+        Leave a voice chat in a group.
+
+        Args:
+        - group_guid (str): The GUID of the group.
+        - voice_chat_id (str): The ID of the voice chat.
+
+        Returns:
+        - rubpy.types.Update: Update object confirming the leave voice chat action.
+        """
+        return await self.builder('leaveGroupVoiceChat',
+                                  input={
+                                      'group_guid': group_guid,
+                                      'voice_chat_id': voice_chat_id,
+                                  })
+
+
+===== FILE: remove_group.py =====
+import rubpy
+
+class RemoveGroup:
+    async def remove_group(
+            self: "rubpy.Client",
+            group_guid: str,
+    ) -> rubpy.types.Update:
+        """
+        Remove a group.
+
+        Args:
+        - group_guid (str): The GUID of the group.
+
+        Returns:
+        - rubpy.types.Update: Update object confirming the removal of the group.
+        """
+        return await self.builder('removeGroup', input={'group_guid': group_guid})
+
+
+===== FILE: set_group_admin.py =====
+import rubpy
+from typing import Union
+
+ALLOWEDS = ["SetAdmin", "BanMember", "ChangeInfo", "PinMessages", "SetJoinLink", "SetMemberAccess", "DeleteGlobalAllMessages"]
+
+class SetGroupAdmin:
+    async def set_group_admin(
+            self: "rubpy.Client",
+            group_guid: str,
+            member_guid: str,
+            action: str = 'SetAdmin',
+            access_list: Union[str, list] = [],
+    ) -> rubpy.types.Update:
+        """
+        Set or unset a member as a group admin.
+
+        Args:
+        - group_guid (str): The GUID of the group.
+        - member_guid (str): The GUID of the member.
+        - action (str): The action to perform, either 'SetAdmin' or 'UnsetAdmin'.
+        - access_list (Union[str, list]): List of allowed actions. Default is an empty list.
+
+        Returns:
+        - rubpy.types.Update: Update object confirming the change in admin status.
+        """
+        if action not in ('SetAdmin', 'UnsetAdmin'):
+            raise ValueError('`action` argument can only be in `["SetAdmin", "UnsetAdmin"]`.')
+
+        if isinstance(access_list, str):
+            access_list = list(access_list)
+
+        return await self.builder('setGroupAdmin',
+                                  input={
+                                      'group_guid': group_guid,
+                                      'member_guid': member_guid,
+                                      'action': action,
+                                      'access_list': access_list,
+                                  })
+
+
+===== FILE: set_group_default_access.py =====
+import rubpy
+from typing import Union
+
+class SetGroupDefaultAccess:
+    async def set_group_default_access(
+            self: "rubpy.Client",
+            group_guid: str,
+            access_list: Union[str, list],
+    ) -> rubpy.types.Update:
+        """
+        Set default access for a group.
+
+        Args:
+        - group_guid (str): The GUID of the group.
+        - access_list (Union[str, list]): List of allowed actions.
+
+        Returns:
+        - rubpy.types.Update: Update object confirming the change in default access.
+        """
+        if isinstance(access_list, str):
+            access_list = [access_list]
+
+        return await self.builder('setGroupDefaultAccess',
+                                  input={
+                                      'group_guid': group_guid,
+                                      'access_list': access_list,
+                                  })
+
+
+===== FILE: set_group_link.py =====
+import rubpy
+
+class SetGroupLink:
+    async def set_group_link(
+            self: "rubpy.Client",
+            group_guid: str,
+    ) -> rubpy.types.Update:
+        """
+        Set private link for group.
+
+        Args:
+        - group_guid (str): The GUID of the group.
+
+        Returns:
+        - rubpy.types.Update: Update object confirming the change in default access.
+        """
+        return await self.builder('setGroupLink',
+                                  input={
+                                      'group_guid': group_guid,
+                                  })
+
+===== FILE: set_group_voice_chat_setting.py =====
+import rubpy
+
+class SetGroupVoiceChatSetting:
+    async def set_group_voice_chat_setting(
+            self: "rubpy.Client",
+            group_guid: str,
+            voice_chat_id: str,
+            title: str=None,
+    ) -> rubpy.types.Update:
+        """
+        Set group voice chat setting.
+
+        Args:
+        - group_guid (str): The GUID of the group.
+        - voice_chat_id (str): The voice chat ID.
+        - title (str): Title of voice chat, Defualt is None.
+
+        Returns:
+        - rubpy.types.Update: Update object confirming the change in default access.
+        """
+        input = {
+            'group_guid': group_guid,
+            'voice_chat_id': voice_chat_id,
+        }
+        updated_parameters = []
+
+        if title is not None:
+            input['title'] = title
+            updated_parameters.append('title')
+
+        return await self.builder('setGroupVoiceChatSetting',
+                                  input=input)
+
+========================================
+TOTAL PYTHON FILES MERGED: 26
+========================================

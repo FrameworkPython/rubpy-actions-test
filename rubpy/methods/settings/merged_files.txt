@@ -1,0 +1,486 @@
+===== FILE: __init__.py =====
+from .setup_two_step_verification import SetupTwoStepVerification
+from .get_two_passcode_status import GetTwoPasscodeStatus
+from .get_privacy_setting import GetPrivacySetting
+from .get_blocked_users import GetBlockedUsers
+from .terminate_session import TerminateSession
+from .get_my_sessions import GetMySessions
+from .delete_folder import DeleteFolder
+from .get_folders import GetFolders
+from .get_suggested_folders import GetSuggestedFolders
+from .set_setting import SetSetting
+from .update_profile import UpdateProfile
+from .update_username import UpdateUsername
+from .terminate_other_sessions import TerminateOtherSessions
+
+
+class Settings(
+    SetupTwoStepVerification,
+    GetTwoPasscodeStatus,
+    GetPrivacySetting,
+    GetBlockedUsers,
+    TerminateSession,
+    GetMySessions,
+    DeleteFolder,
+    GetFolders,
+    GetSuggestedFolders,
+    SetSetting,
+    UpdateProfile,
+    UpdateUsername,
+    TerminateOtherSessions,
+):
+    pass
+
+===== FILE: delete_folder.py =====
+import rubpy
+from rubpy.types import Update
+
+class DeleteFolder:
+    """
+    Provides a method to delete a folder.
+
+    Methods:
+    - delete_folder: Delete a folder.
+
+    Attributes:
+    - self (rubpy.Client): The rubpy client instance.
+    """
+
+    async def delete_folder(
+            self: "rubpy.Client",
+            folder_id: str,
+    ) -> Update:
+        """
+        Delete a folder.
+
+        Parameters:
+        - folder_id (str): The ID of the folder to be deleted.
+
+        Returns:
+        - rubpy.types.Update: Result of the delete folder operation.
+        """
+        return await self.builder(name='deleteFolder',
+                                  input={'folder_id': str(folder_id)})  # type: ignore
+
+
+===== FILE: get_blocked_users.py =====
+import rubpy
+from rubpy.types import Update
+
+class GetBlockedUsers:
+    """
+    Provides a method to get a list of blocked users.
+
+    Methods:
+    - get_blocked_users: Get a list of blocked users.
+
+    Attributes:
+    - self (rubpy.Client): The rubpy client instance.
+    """
+
+    async def get_blocked_users(
+            self: "rubpy.Client"
+    ) -> Update:
+        """
+        Get a list of blocked users.
+
+        Returns:
+        - rubpy.types.Update: List of blocked users.
+        """
+        return await self.builder('getBlockedUsers')  # type: ignore
+
+
+===== FILE: get_folders.py =====
+from typing import Union
+from time import time
+import rubpy
+from rubpy.types import Update
+
+class GetFolders:
+    """
+    Provides a method to get a list of folders.
+
+    Methods:
+    - get_folders: Get a list of folders.
+
+    Attributes:
+    - self (rubpy.Client): The rubpy client instance.
+    """
+
+    async def get_folders(
+            self: "rubpy.Client",
+            last_state: Union[int, str] = round(time()) - 150
+    ) -> Update:
+        """
+        Get a list of folders.
+
+        Parameters:
+        - last_state (Union[int, str]): The last state to retrieve folders.
+
+        Returns:
+        - rubpy.types.Update: List of folders.
+        """
+        return await self.builder(name='getFolders',
+                                  input={'last_state': int(last_state)})  # type: ignore
+
+
+===== FILE: get_my_sessions.py =====
+import rubpy
+from rubpy.types import Update
+
+class GetMySessions:
+    """
+    Provides a method to get information about the current user's sessions.
+
+    Methods:
+    - get_my_sessions: Get information about the current user's sessions.
+
+    Attributes:
+    - self (rubpy.Client): The rubpy client instance.
+    """
+
+    async def get_my_sessions(
+            self: "rubpy.Client"
+    ) -> Update:
+        """
+        Get information about the current user's sessions.
+
+        Returns:
+        - rubpy.types.Update: Information about the user's sessions.
+        """
+        return await self.builder('getMySessions', input={})  # type: ignore
+
+
+===== FILE: get_privacy_setting.py =====
+import rubpy
+from rubpy.types import Update
+
+class GetPrivacySetting:
+    """
+    Provides a method to get the current user's privacy setting.
+
+    Methods:
+    - get_privacy_setting: Get the current user's privacy setting.
+
+    Attributes:
+    - self (rubpy.Client): The rubpy client instance.
+    """
+
+    async def get_privacy_setting(
+            self: "rubpy.Client"
+    ) -> Update:
+        """
+        Get the current user's privacy setting.
+
+        Returns:
+        - rubpy.types.Update: The current user's privacy setting.
+        """
+        return await self.builder('getPrivacySetting')  # type: ignore
+
+
+===== FILE: get_suggested_folders.py =====
+import rubpy
+from rubpy.types import Update
+
+class GetSuggestedFolders:
+    """
+    Provides a method to get the suggested folders for the user.
+
+    Methods:
+    - get_suggested_folders: Get the suggested folders for the user.
+
+    Attributes:
+    - self (rubpy.Client): The rubpy client instance.
+    """
+
+    async def get_suggested_folders(
+            self: "rubpy.Client"
+    ) -> Update:
+        """
+        Get the suggested folders for the user.
+
+        Returns:
+        - rubpy.types.Update: The suggested folders for the user.
+        """
+        return await self.builder('getSuggestedFolders')  # type: ignore
+
+
+===== FILE: get_two_passcode_status.py =====
+import rubpy
+from rubpy.types import Update
+
+class GetTwoPasscodeStatus:
+    """
+    Provides a method to get the two-passcode status for the user.
+
+    Methods:
+    - get_two_passcode_status: Get the two-passcode status for the user.
+
+    Attributes:
+    - self (rubpy.Client): The rubpy client instance.
+    """
+
+    async def get_two_passcode_status(
+            self: "rubpy.Client"
+    ) -> Update:
+        """
+        Get the two-passcode status for the user.
+
+        Returns:
+        - rubpy.types.Update: The two-passcode status for the user.
+        """
+        return await self.builder('getTwoPasscodeStatus')  # type: ignore
+
+
+===== FILE: set_setting.py =====
+import rubpy
+
+class SetSetting:
+    """
+    Provides a method to set various privacy settings for the user.
+
+    Methods:
+    - set_setting: Set various privacy settings for the user.
+
+    Attributes:
+    - self (rubpy.Client): The rubpy client instance.
+    """
+
+    async def set_setting(
+            self: "rubpy.Client",
+            show_my_last_online: str = None,
+            show_my_phone_number: str = None,
+            show_my_profile_photo: str = None,
+            link_forward_message: str = None,
+            can_join_chat_by: str = None,
+    ) -> rubpy.types.Update:
+        """
+        Set various privacy settings for the user.
+
+        Parameters:
+        - show_my_last_online (Optional[str]): Privacy setting for showing last online status.
+        - show_my_phone_number (Optional[str]): Privacy setting for showing phone number.
+        - show_my_profile_photo (Optional[str]): Privacy setting for showing profile photo.
+        - link_forward_message (Optional[str]): Privacy setting for link forwarding messages.
+        - can_join_chat_by (Optional[str]): Privacy setting for who can join chats.
+
+        Returns:
+        - rubpy.types.Update: The updated privacy settings.
+        """
+        input = {}
+        updated_parameters = []
+
+        if isinstance(show_my_last_online, str):
+            if show_my_last_online not in ('Nobody', 'Everybody', 'MyContacts'):
+                raise ValueError('The `show_my_last_online` can only be in `["Nobody", "Everybody", "MyContacts"]`.')
+
+            input['show_my_last_online'] = show_my_last_online
+            updated_parameters.append('show_my_last_online')
+
+        if isinstance(show_my_phone_number, str):
+            if show_my_phone_number not in ('Nobody', 'Everybody', 'MyContacts'):
+                raise ValueError('The `show_my_phone_number` can only be in `["Nobody", "Everybody", "MyContacts"]`.')
+
+            input['show_my_phone_number'] = show_my_phone_number
+            updated_parameters.append('show_my_phone_number')
+
+        if isinstance(show_my_profile_photo, str):
+            if show_my_profile_photo not in ('Everybody', 'MyContacts'):
+                raise ValueError('The `show_my_profile_photo` can only be in `["Everybody", "MyContacts"]`.')
+
+            input['show_my_profile_photo'] = show_my_profile_photo
+            updated_parameters.append('show_my_profile_photo')
+
+        if isinstance(link_forward_message, str):
+            if link_forward_message not in ('Nobody', 'Everybody', 'MyContacts'):
+                raise ValueError('The `link_forward_message` can only be in `["Nobody", "Everybody", "MyContacts"]`.')
+
+            input['link_forward_message'] = link_forward_message
+            updated_parameters.append('link_forward_message')
+
+        if isinstance(can_join_chat_by, str):
+            if can_join_chat_by not in ('Everybody', 'MyContacts'):
+                raise ValueError('The `can_join_chat_by` can only be in `["Everybody", "MyContacts"]`.')
+
+            input['can_join_chat_by'] = can_join_chat_by
+            updated_parameters.append('can_join_chat_by')
+
+        input['updated_parameters'] = updated_parameters
+
+        return await self.builder(name='SetSetting', input=input)  # type: ignore
+
+
+===== FILE: setup_two_step_verification.py =====
+from typing import Union
+import rubpy
+
+class SetupTwoStepVerification:
+    """
+    Provides a method to set up two-step verification for the user.
+
+    Methods:
+    - setup_two_step_verification: Set up two-step verification for the user.
+
+    Attributes:
+    - self (rubpy.Client): The rubpy client instance.
+    """
+
+    async def setup_two_step_verification(
+            self: "rubpy.Client",
+            password: Union[int, str],
+            hint: str = None,
+            recovery_email: str = None,
+    ) -> rubpy.types.Update:
+        """
+        Set up two-step verification for the user.
+
+        Parameters:
+        - password (Union[int, str]): The current user password.
+        - hint (str): A hint to help remember the password.
+        - recovery_email (str): The recovery email for two-step verification.
+
+        Returns:
+        - rubpy.types.Update: The updated user information after setting up two-step verification.
+        """
+        return await self.builder(name='setupTwoStepVerification',
+                                  input={'password': str(password),
+                                         'hint': hint,
+                                         'recovery_email': recovery_email})  # type: ignore
+
+
+===== FILE: terminate_other_sessions.py =====
+import rubpy
+
+class TerminateOtherSessions:
+    async def terminate_other_sessions(
+            self: "rubpy.Client",
+    ) -> rubpy.types.Update:
+        """
+        Terminate other account sessions.
+
+        Returns:
+        - rubpy.types.Update: The updated user information after terminating the session.
+        """
+        return await self.builder('terminateOtherSessions')
+
+===== FILE: terminate_session.py =====
+import rubpy
+
+class TerminateSession:
+    """
+    Provides a method to terminate a user session.
+
+    Methods:
+    - terminate_session: Terminate a user session.
+
+    Attributes:
+    - self (rubpy.Client): The rubpy client instance.
+    """
+
+    async def terminate_session(
+            self: "rubpy.Client",
+            session_key: str,
+    ) -> rubpy.types.Update:
+        """
+        Terminate a user session.
+
+        Parameters:
+        - session_key (str): The session key of the session to be terminated.
+
+        Returns:
+        - rubpy.types.Update: The updated user information after terminating the session.
+        """
+        return await self.builder('terminateSession',
+                                  input={'session_key': session_key})  # type: ignore
+
+
+===== FILE: update_profile.py =====
+from typing import Optional
+import rubpy
+
+class UpdateProfile:
+    """
+    Provides a method to update user profile information.
+
+    Methods:
+    - update_profile: Update user profile information.
+
+    Attributes:
+    - self (rubpy.Client): The rubpy client instance.
+    """
+
+    async def update_profile(
+            self: "rubpy.Client",
+            first_name: Optional[str] = None,
+            last_name: Optional[str] = None,
+            bio: Optional[str] = None,
+            birth_date: Optional[str] = None,
+    ) -> rubpy.types.Update:
+        """
+        Update user profile information.
+
+        Parameters:
+        - first_name (Optional[str]): The updated first name.
+        - last_name (Optional[str]): The updated last name.
+        - bio (Optional[str]): The updated biography.
+
+        Returns:
+        - rubpy.types.Update: The updated user information after the profile update.
+        """
+        if first_name is None and last_name is None and bio is None and birth_date is None:
+            raise ValueError('At least one parameter (first_name, last_name, bio, birth_date) should be provided for update.')
+
+        input_data = {'updated_parameters': []}
+
+        if first_name is not None:
+            input_data['updated_parameters'].append('first_name')
+            input_data['first_name'] = first_name
+
+        if last_name is not None:
+            input_data['updated_parameters'].append('last_name')
+            input_data['last_name'] = last_name
+
+        if bio is not None:
+            input_data['updated_parameters'].append('bio')
+            input_data['bio'] = bio
+
+        if birth_date is not None:
+            input_data['updated_parameters'].append('birth_date')
+            input_data['birth_date'] = birth_date
+
+        return await self.builder(name='updateProfile', input=input_data)  # type: ignore
+
+
+===== FILE: update_username.py =====
+import rubpy
+
+class UpdateUsername:
+    """
+    Provides a method to update the username of the user.
+
+    Methods:
+    - update_username: Update the username of the user.
+
+    Attributes:
+    - self (rubpy.Client): The rubpy client instance.
+    """
+
+    async def update_username(
+            self: "rubpy.Client",
+            username: str
+    ) -> rubpy.types.Update:
+        """
+        Update the username of the user.
+
+        Parameters:
+        - username (str): The new username for the user.
+
+        Returns:
+        - rubpy.types.Update: The updated user information after the username update.
+        """
+        return await self.builder('updateUsername', input={'username': username.replace('@', '')})
+
+
+========================================
+TOTAL PYTHON FILES MERGED: 14
+========================================

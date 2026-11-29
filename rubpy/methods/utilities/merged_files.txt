@@ -1,0 +1,712 @@
+===== FILE: __init__.py =====
+
+from .start import Start
+from .connect import Connect
+from .disconnect import Disconnect
+from .add_handler import AddHandler
+from .remove_handler import RemoveHandler
+from .run import Run
+from .upload import UploadFile
+from .download import Download
+from .get_updates import GetUpdates
+from .download_profile_picture import DownloadProfilePicture
+from .get_members import GetMembers
+
+
+
+class Utilities(
+    Start,
+    Connect,
+    Disconnect,
+    AddHandler,
+    RemoveHandler,
+    Run,
+    UploadFile,
+    Download,
+    GetUpdates,
+    DownloadProfilePicture,
+    GetMembers,
+):
+    pass
+
+===== FILE: add_handler.py =====
+import inspect
+import rubpy
+from rubpy import handlers
+from typing import Callable, Union
+
+class AddHandler:
+    def add_handler(
+            self: "rubpy.Client",
+            func: Callable,
+            handler: Union["handlers.ChatUpdates", "handlers.MessageUpdates", "handlers.ShowActivities", "handlers.ShowNotifications", "handlers.RemoveNotifications"],
+    ) -> None:
+        """
+        Add a handler function for updates.
+
+        Args:
+        - func (Callable): The handler function to be added.
+        - handler (rubpy.handlers.Handler): The handler object.
+
+        Returns:
+        - None
+        """
+        if not inspect.iscoroutinefunction(func):
+            self.is_sync = True
+
+        self.handlers[func] = handler
+
+
+===== FILE: audio.py =====
+import tempfile
+import mutagen
+import os
+
+
+class AudioResult:
+    def __init__(self, duration=1, performer='') -> None:
+        self.duration = duration
+        self.performer = performer
+
+
+class Audio:
+    @classmethod
+    def get_audio_info(cls, audio: bytes) -> AudioResult:
+        with tempfile.NamedTemporaryFile('wb', suffix='.rpa', delete=False) as file:
+            file.write(audio)
+            filename = file.name
+
+        audio = mutagen.File(filename, easy=True)
+        performer = ''
+
+        try:
+            performer = audio.tags.get('artist')[0]
+
+        except Exception:
+            pass
+
+        os.remove(filename)
+
+        return AudioResult(audio.info.length, performer)
+
+===== FILE: connect.py =====
+import rubpy
+from ...network import Network
+
+
+class Connect:
+    async def connect(self: "rubpy.Client"):
+        self.connection = Network(client=self)
+
+        # if self.auth and self.private_key is not None:
+        #     self.guid = (await self.get_me()).user.user_guid
+
+        information = self.session.information()
+        self.logger.info(f'the session information was read {information}')
+
+        if information:
+            self.auth = information[1]
+            self.guid = information[2]
+            self.private_key = information[4]
+
+            if isinstance(information[3], str):
+                self.user_agent = information[3] or self.user_agent
+
+        return self
+
+===== FILE: disconnect.py =====
+from ... import exceptions
+import rubpy
+
+class Disconnect:
+    async def disconnect(self: "rubpy.Client") -> None:
+        """
+        Disconnect from the Rubpy server.
+
+        Raises:
+        - exceptions.NoConnection: If the client is not connected.
+        """
+        try:
+            await self.connection.close()
+            self.logger.info('The client was disconnected')
+
+        except AttributeError:
+            raise exceptions.NoConnection(
+                'You must first connect the Client'
+                ' with the *.connect() method')
+
+
+===== FILE: download.py =====
+import rubpy
+import aiofiles
+
+class Download:
+    async def download(
+            self: "rubpy.Client",
+            file_inline: "rubpy.types.Update",
+            save_as: str = None,
+            chunk_size: int = 1054768,
+            callback=None,
+            *args,
+            **kwargs,
+    ) -> bytes:
+        """
+        Download a file using its file_inline information.
+
+        Args:
+        - file_inline (rubpy.types.Results): The file information used for downloading.
+        - save_as (str, optional): The path to save the downloaded file. If None, the file will not be saved.
+        - chunk_size (int, optional): The size of each chunk to download.
+        - callback (callable, optional): A callback function to monitor the download progress.
+        - *args, **kwargs: Additional parameters to pass to the download method.
+
+        Returns:
+        - bytes: The binary data of the downloaded file.
+
+        Raises:
+        - aiofiles.errors.OSFError: If there is an issue with file I/O (when saving the file).
+        """
+        if isinstance(file_inline, dict):
+            file_inline = rubpy.types.Update(file_inline)
+
+        result = await self.connection.download(
+            file_inline.dc_id,
+            file_inline.file_id,
+            file_inline.access_hash_rec,
+            file_inline.size,
+            chunk=chunk_size,
+            callback=callback,
+            max_retries=self.max_retries,
+            *args,
+            **kwargs,
+        )
+
+        if isinstance(save_as, str):
+            if '.' not in save_as:
+                save_as = ''.join([save_as, '.', file_inline.mime])
+
+            async with aiofiles.open(save_as, 'wb+') as file:
+                await file.write(result)
+
+        return result
+
+
+===== FILE: download_profile_picture.py =====
+import rubpy
+
+class DownloadProfilePicture:
+    async def download_profile_picture(
+            self: "rubpy.Client",
+            object_guid: str,
+    ) -> bytes:
+        """
+        Download the profile picture of a user, group, or channel.
+
+        Args:
+        - object_guid (str): The GUID of the user, group, channel or other chats.
+
+        Returns:
+        - bytes: The binary data of the profile picture.
+
+        Raises:
+        - rubpy.errors.ApiError: If there is an issue with the Rubpy API.
+        """
+        avatars = await self.get_avatars(object_guid)
+
+        if avatars:
+            avatars = avatars.avatars[0].main
+            async with self.connection.session.get(
+                url=f'https://messenger{avatars.dc_id}.iranlms.ir/InternFile.ashx',
+                params={'id': avatars.file_id, 'ach': avatars.access_hash_rec},
+            ) as response:
+                if response.ok:
+                    return await response.read()
+
+        return bytes()  # Return an empty bytes object if no profile picture is found.
+
+===== FILE: get_members.py =====
+from typing import Awaitable, Callable, Dict, Optional, Tuple
+
+import rubpy
+
+class GetMembers:
+    async def get_members(
+        self: "rubpy.Client",
+        object_guid: str,
+        start_id: Optional[str] = None,
+        search_text: Optional[str] = None,
+    ) -> "rubpy.types.Update":
+        """
+        Get members of a group or channel.
+
+        Args:
+        - object_guid (str): The GUID of the group or channel.
+        - start_id (int, optional): The starting ID for fetching members.
+        - search_text (str, optional): The text to search for among members.
+
+        Returns:
+        - rubpy.types.Update: An Update object containing information about the members.
+
+        Raises:
+        - ValueError: If the object_guid does not start with 'c0' or 'g0'.
+        """
+
+        if not isinstance(object_guid, str):
+            raise TypeError("object_guid must be a string")
+
+        normalized_guid = object_guid.strip()
+        if not normalized_guid:
+            raise ValueError("object_guid cannot be empty")
+
+        handler_map: Dict[str, Tuple[
+            Callable[..., Awaitable["rubpy.types.Update"]],
+            str,
+        ]] = {
+            "c0": (self.get_channel_all_members, "channel_guid"),
+            "g0": (self.get_group_all_members, "group_guid"),
+        }
+
+        handler_tuple = handler_map.get(normalized_guid[:2])
+        if handler_tuple is None:
+            raise ValueError("Invalid object_guid. Must start with 'c0' or 'g0'.")
+
+        handler, guid_keyword = handler_tuple
+
+        normalized_start_id = str(start_id).strip() if start_id is not None else None
+        if normalized_start_id == "":
+            normalized_start_id = None
+
+        normalized_search = None
+        if isinstance(search_text, str):
+            normalized_search = search_text.strip() or None
+
+        return await handler(
+            **{
+                guid_keyword: normalized_guid,
+                "start_id": normalized_start_id,
+                "search_text": normalized_search,
+            }
+        )
+
+
+===== FILE: get_updates.py =====
+import rubpy
+
+class GetUpdates:
+    async def get_updates(self: "rubpy.Client") -> "rubpy.types.Update":
+        """
+        Get updates from the server.
+
+        Returns:
+        - rubpy.types.Update: An Update object containing information about the updates.
+        """
+
+        while True:
+            try:
+                return await self.connection.get_updates()
+
+            except Exception:
+                pass
+
+===== FILE: remove_handler.py =====
+import rubpy
+
+class RemoveHandler:
+    def remove_handler(self: "rubpy.Client", func) -> None:
+        """
+        Remove a handler function.
+
+        Args:
+        - func: The handler function to be removed.
+        """
+        try:
+            self.handlers.pop(func)
+
+        except KeyError:
+            pass
+
+===== FILE: run.py =====
+from typing import Optional, Coroutine
+import asyncio
+
+import rubpy
+
+
+class Run:
+    def run(self: "rubpy.Client", coroutine: Optional[Coroutine] = None, phone_number: str = None):
+        """
+        Run the client in either synchronous or asynchronous mode.
+
+        Args:
+        - coroutine (Optional[Coroutine]): An optional coroutine to run asynchronously.
+        - phone_number (str): The phone number to use for starting the client.
+
+        Returns:
+        - If running synchronously, returns the initialized client.
+        - If running asynchronously, returns None.
+        """
+        if self.is_sync:
+            self.start(phone_number=phone_number)
+            self.get_updates()
+            return self
+
+        async def main_runner():
+            await self.start(phone_number=phone_number)
+            if coroutine is not None:
+                await coroutine
+            await self.get_updates()
+            return self
+
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            return asyncio.run(main_runner())
+
+        return loop.create_task(main_runner())
+
+
+===== FILE: start.py =====
+from ... import exceptions
+from ...crypto import Crypto
+from Crypto.PublicKey import RSA
+from Crypto.Signature import pkcs1_15
+import rubpy
+import re
+
+def convert_farsi_digits(text):
+    return text.translate(str.maketrans("۰۱۲۳۴۵۶۷۸۹", "0123456789"))
+
+def normalize_phone_number(phone: str) -> str:
+    phone = convert_farsi_digits(phone)
+    phone = phone.strip().replace(" ", "").replace("-", "").replace("(", "").replace(")", "")
+
+    # پترن کامل: تشخیص شماره داخلی و بین‌المللی (تا ۱۵ رقم طبق استاندارد ITU-T E.164)
+    pattern = re.compile(r"^(?:\+|00)?(\d{7,15})$")
+
+    match = pattern.match(phone)
+    if match:
+        return match.group(1) if phone.startswith("00") else f"{match.group(1)}"
+    return None
+
+class Start:
+    async def start(self: "rubpy.Client", phone_number: str = None):
+        """
+        Start the RubPy client, handling user registration if necessary.
+
+        Args:
+        - phone_number (str): The phone number to use for starting the client.
+
+        Returns:
+        - The initialized client.
+        """
+        if not hasattr(self, 'connection'):
+            await self.connect()
+
+        try:
+            self.decode_auth = Crypto.decode_auth(self.auth) if self.auth is not None else None
+            self.import_key = pkcs1_15.new(RSA.import_key(self.private_key.encode())) if self.private_key is not None else None
+            result = await self.get_me()
+            self.guid = result.user.user_guid
+            self.logger.info('user', extra={'guid': result})
+
+        except exceptions.NotRegistered:
+            self.logger.debug('user not registered!')
+            if phone_number is None:
+                phone_number = input('Phone Number: ')
+                is_phone_number_true = True
+                while is_phone_number_true:
+                    if input(f'Is the {phone_number} correct[y or n] > ').lower() == 'y':
+                        is_phone_number_true = False
+                    else:
+                        phone_number = input('Phone Number: ')
+
+            phone_number = normalize_phone_number(phone_number)
+            phone_number = f'98{phone_number[1:]}' if phone_number.startswith('0') else phone_number
+            result = await self.send_code(phone_number=phone_number, send_type='SMS')
+
+            if result.status == 'SendPassKey':
+                while True:
+                    pass_key = input(f'Password [{result.hint_pass_key}] > ')
+                    result = await self.send_code(phone_number=phone_number, pass_key=pass_key)
+
+                    if result.status == 'OK':
+                        break
+
+            public_key, self.private_key = Crypto.create_keys()
+            while True:
+                phone_code = input('Code: ')
+
+                result = await self.sign_in(
+                    phone_code=phone_code,
+                    phone_number=phone_number,
+                    phone_code_hash=result.phone_code_hash,
+                    public_key=public_key)
+
+                if result.status == 'OK':
+                    result.auth = Crypto.decrypt_RSA_OAEP(self.private_key, result.auth)
+                    self.key = Crypto.passphrase(result.auth)
+                    self.auth = result.auth
+                    self.decode_auth = Crypto.decode_auth(self.auth)
+                    self.import_key = pkcs1_15.new(RSA.import_key(self.private_key.encode())) if self.private_key is not None else None
+                    self.session.insert(
+                        auth=self.auth,
+                        guid=result.user.user_guid,
+                        user_agent=self.user_agent,
+                        phone_number=result.user.phone,
+                        private_key=self.private_key)
+
+                    await self.register_device(device_model=self.name)
+                    break
+
+        return self
+
+===== FILE: thumbnail.py =====
+import tempfile
+import warnings
+import base64
+import typing
+import io
+import os
+
+try:
+    from moviepy.editor import VideoFileClip
+except (ImportError, RuntimeError):
+    VideoFileClip = None
+
+try:
+    import cv2
+    import numpy as np
+except ImportError:
+    cv2 = None
+    np = None
+
+try:
+    import PIL.Image
+except ImportError:
+    PIL = None
+
+
+class ResultMedia:
+    def __repr__(self) -> str:
+        return repr(vars(self))
+
+    def __init__(
+        self,
+        image: bytes,
+        width: int = 200,
+        height: int = 200,
+        seconds: int = 1,
+    ) -> None:
+        self.image = image
+        self.width = width
+        self.height = height
+        self.seconds = seconds
+
+    def to_base64(self) -> str:
+        return base64.b64encode(self.image).decode("utf-8")
+
+
+class MediaThumbnail:
+    @classmethod
+    def from_image(cls, image: bytes) -> typing.Optional[ResultMedia]:
+        if PIL is not None:
+            try:
+                img = PIL.Image.open(io.BytesIO(image))
+
+                width, height = img.size
+
+                if img.mode not in ("RGB", "L"):
+                    img = img.convert("RGB")
+
+                img.thumbnail((64, 64))
+
+                output = io.BytesIO()
+
+                img.save(
+                    output,
+                    format="JPEG",
+                    quality=50,
+                    optimize=True,
+                )
+
+                return ResultMedia(
+                    output.getvalue(),
+                    width=width,
+                    height=height,
+                )
+
+            except Exception as e:
+                print(f"Thumbnail PIL error: {e}")
+
+        if cv2 is None or np is None:
+            warnings.warn(
+                "OpenCV or NumPy not found, image processing disabled"
+            )
+            return None
+
+        try:
+            image_array = np.frombuffer(
+                image,
+                dtype=np.uint8,
+            )
+
+            image_array = cv2.imdecode(
+                image_array,
+                cv2.IMREAD_COLOR,
+            )
+
+            if image_array is None:
+                return None
+
+            height, width = image_array.shape[:2]
+
+            image_array = cv2.resize(
+                image_array,
+                (64, 64),
+                interpolation=cv2.INTER_AREA,
+            )
+
+            success, buffer = cv2.imencode(
+                ".jpg",
+                image_array,
+                [cv2.IMWRITE_JPEG_QUALITY, 50],
+            )
+
+            if not success:
+                return None
+
+            return ResultMedia(
+                bytes(buffer),
+                width=width,
+                height=height,
+            )
+
+        except Exception as e:
+            print(f"Thumbnail OpenCV error: {e}")
+            return None
+
+    @classmethod
+    def from_video(
+        cls,
+        video: bytes,
+    ) -> typing.Optional[ResultMedia]:
+        if VideoFileClip is not None:
+            file_name = None
+
+            try:
+                with tempfile.NamedTemporaryFile(
+                    mode="wb+",
+                    suffix=".mp4",
+                    delete=False,
+                ) as file:
+                    file.write(video)
+                    file_name = file.name
+
+                capture = VideoFileClip(file_name)
+
+                width, height = capture.size
+                seconds = int(capture.duration)
+
+                image = capture.get_frame(
+                    max(seconds // 2, 0)
+                )
+
+                capture.close()
+
+                if file_name and os.path.exists(file_name):
+                    os.remove(file_name)
+
+                return ResultMedia(
+                    image,
+                    width,
+                    height,
+                    seconds * 1000,
+                )
+
+            except Exception as e:
+                print(f"Error processing video with moviepy: {e}")
+
+                if file_name and os.path.exists(file_name):
+                    os.remove(file_name)
+
+                return None
+
+        if cv2 is None:
+            warnings.warn(
+                "OpenCV not found, video processing disabled"
+            )
+            return None
+
+        with tempfile.NamedTemporaryFile(
+            mode="wb+",
+            suffix=".mp4",
+        ) as file:
+            file.write(video)
+
+            capture = cv2.VideoCapture(file.name)
+
+            total_frames = int(
+                capture.get(cv2.CAP_PROP_FRAME_COUNT)
+            )
+
+            middle_frame = total_frames // 2
+
+            capture.set(
+                cv2.CAP_PROP_POS_FRAMES,
+                middle_frame,
+            )
+
+            status, image = capture.read()
+
+            if status:
+                fps = capture.get(cv2.CAP_PROP_FPS) or 1
+
+                seconds = int(
+                    total_frames / fps
+                ) * 1000
+
+                width = image.shape[1]
+                height = image.shape[0]
+
+                return ResultMedia(
+                    image,
+                    width,
+                    height,
+                    seconds,
+                )
+
+        return None
+
+===== FILE: upload.py =====
+import rubpy
+
+
+class UploadFile:
+    """
+    Provides a method to upload a file.
+
+    Methods:
+    - upload: Upload a file.
+
+    Attributes:
+    - self (rubpy.Client): The rubpy client instance.
+    """
+
+    async def upload(self: "rubpy.Client", file, *args, **kwargs) -> "rubpy.types.Update":
+        """
+        Upload a file.
+
+        Args:
+        - file: The file to be uploaded.
+        - *args: Additional positional arguments.
+        - **kwargs: Additional keyword arguments.
+
+        Returns:
+        - The result of the file upload operation.
+        """
+        return await self.connection.upload_file(file=file, *args, **kwargs, max_retries=self.max_retries)
+
+
+========================================
+TOTAL PYTHON FILES MERGED: 14
+========================================

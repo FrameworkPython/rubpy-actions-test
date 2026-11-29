@@ -1,0 +1,260 @@
+===== FILE: __init__.py =====
+from .get_my_sticker_sets import GetMyStickerSets
+from .action_on_sticker_set import ActionOnStickerSet
+from .get_sticker_set_by_id import GetStickerSetByID
+from .get_stickers_by_emoji import GetStickersByEmoji
+from .get_stickers_by_set_ids import GetStickersBySetIDs
+from .get_trend_sticker_sets import GetTrendStickerSets
+from .search_stickers import SearchStickers
+
+
+class Stickers(
+    GetMyStickerSets,
+    ActionOnStickerSet,
+    GetStickerSetByID,
+    GetStickersByEmoji,
+    GetStickersBySetIDs,
+    GetTrendStickerSets,
+    SearchStickers,
+):
+    pass
+
+===== FILE: action_on_sticker_set.py =====
+import rubpy
+from typing import Literal
+
+class ActionOnStickerSet:
+    """
+    Provides a method to perform actions on a sticker set.
+
+    Methods:
+    - action_on_sticker_set: Add or remove a sticker set.
+
+    Attributes:
+    - self (rubpy.Client): The rubpy client instance.
+    """
+
+    async def action_on_sticker_set(
+            self: "rubpy.Client",
+            sticker_set_id: str,
+            action: Literal['Add', 'Remove'] = 'Add',
+    ) -> "rubpy.types.Update":
+        """
+        Add or remove a sticker set.
+
+        Args:
+        - sticker_set_id (str): The ID of the sticker set.
+        - action (str, optional): The action to perform, either 'Add' or 'Remove'.
+
+        Raises:
+        - ValueError: If the action is not 'Add' or 'Remove'.
+
+        Returns:
+        - The result of the add/remove operation.
+        """
+        if action not in ('Add', 'Remove'):
+            raise ValueError('The `action` argument can only be in `("Add", "Remove")`.')
+
+        return await self.builder(name='actionOnStickerSet',
+                                  input={
+                                      'sticker_set_id': sticker_set_id,
+                                      'action': action,
+                                  })
+
+
+===== FILE: get_my_sticker_sets.py =====
+import rubpy
+
+class GetMyStickerSets:
+    """
+    Provides a method to get the sticker sets owned by the user.
+
+    Methods:
+    - get_my_sticker_sets: Get the sticker sets owned by the user.
+
+    Attributes:
+    - self (rubpy.Client): The rubpy client instance.
+    """
+
+    async def get_my_sticker_sets(self: "rubpy.Client") -> "rubpy.types.Update":
+        """
+        Get the sticker sets owned by the user.
+
+        Returns:
+        - The sticker sets owned by the user.
+        """
+        return await self.builder('getMyStickerSets')
+
+
+===== FILE: get_sticker_set_by_id.py =====
+import rubpy
+
+class GetStickerSetByID:
+    """
+    Provides a method to get a sticker set by its ID.
+
+    Methods:
+    - get_sticker_set_by_id: Get a sticker set by its ID.
+
+    Attributes:
+    - self (rubpy.Client): The rubpy client instance.
+    """
+
+    async def get_sticker_set_by_id(
+            self: "rubpy.Client",
+            sticker_set_id: str,
+    ) -> "rubpy.types.Update":
+        """
+        Get a sticker set by its ID.
+
+        Parameters:
+        - sticker_set_id (str): The ID of the sticker set.
+
+        Returns:
+        - The sticker set corresponding to the provided ID.
+        """
+        return await self.builder(
+            name='getStickerSetByID',
+            input={'sticker_set_id': str(sticker_set_id)}
+        )
+
+
+===== FILE: get_stickers_by_emoji.py =====
+import rubpy
+
+class GetStickersByEmoji:
+    """
+    Provides a method to get stickers by emoji.
+
+    Methods:
+    - get_stickers_by_emoji: Get stickers by emoji.
+
+    Attributes:
+    - self (rubpy.Client): The rubpy client instance.
+    """
+
+    async def get_stickers_by_emoji(
+            self: "rubpy.Client",
+            emoji: str,
+            suggest_by: str = 'All',
+    ) -> "rubpy.types.Update":
+        """
+        Get stickers by emoji.
+
+        Parameters:
+        - emoji (str): The emoji character.
+        - suggest_by (str): The type of suggestion (default is 'All').
+
+        Returns:
+        - Stickers corresponding to the provided emoji and suggestion type.
+        """
+        return await self.builder(
+            name='getStickersByEmoji',
+            input={'emoji_character': emoji, 'suggest_by': suggest_by}
+        )
+
+
+===== FILE: get_stickers_by_set_ids.py =====
+from typing import Union
+import rubpy
+
+class GetStickersBySetIDs:
+    """
+    Provides a method to get stickers by set IDs.
+
+    Methods:
+    - get_stickers_by_set_ids: Get stickers by set IDs.
+
+    Attributes:
+    - self (rubpy.Client): The rubpy client instance.
+    """
+
+    async def get_stickers_by_set_ids(
+            self: "rubpy.Client",
+            sticker_set_ids: Union[str, list],
+    ) -> rubpy.types.Update:
+        """
+        Get stickers by set IDs.
+
+        Parameters:
+        - sticker_set_ids (Union[str, list]): The sticker set ID or a list of sticker set IDs.
+
+        Returns:
+        - Stickers corresponding to the provided set IDs.
+        """
+        if isinstance(sticker_set_ids, str):
+            sticker_set_ids = [str(sticker_set_ids)]
+
+        return await self.builder(name='GetStickersBySetIDs',
+                                  input={'sticker_set_ids': sticker_set_ids})
+
+===== FILE: get_trend_sticker_sets.py =====
+import rubpy
+
+class GetTrendStickerSets:
+    """
+    Provides a method to get trending sticker sets.
+
+    Methods:
+    - get_trend_sticker_sets: Get trending sticker sets.
+
+    Attributes:
+    - self (rubpy.Client): The rubpy client instance.
+    """
+
+    async def get_trend_sticker_sets(
+            self: "rubpy.Client",
+            start_id: str = None,
+    ) -> rubpy.types.Update:
+        """
+        Get trending sticker sets.
+
+        Parameters:
+        - start_id (str): The start ID for pagination.
+
+        Returns:
+        - Trending sticker sets.
+        """
+        return await self.builder(name='getTrendStickerSets',
+                                  input={'start_id': str(start_id) if start_id is not None else None})
+
+
+===== FILE: search_stickers.py =====
+import rubpy
+
+class SearchStickers:
+    """
+    Provides a method to search for stickers.
+
+    Methods:
+    - search_stickers: Search for stickers.
+
+    Attributes:
+    - self (rubpy.Client): The rubpy client instance.
+    """
+
+    async def search_stickers(
+            self: "rubpy.Client",
+            search_text: str = '',
+            start_id: str = None,
+    ) -> rubpy.types.Update:
+        """
+        Search for stickers.
+
+        Parameters:
+        - search_text (str): The search text.
+        - start_id (str): The start ID for pagination.
+
+        Returns:
+        - Stickers matching the search criteria.
+        """
+        return await self.builder('searchStickers',
+                                  input={
+                                      'search_text': search_text,
+                                      'start_id': str(start_id),
+                                  }) 
+
+
+========================================
+TOTAL PYTHON FILES MERGED: 8
+========================================
