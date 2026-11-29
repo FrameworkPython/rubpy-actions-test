@@ -31,7 +31,7 @@ jobs:
       TZ: Asia/Tehran
       DB_NAME: donito_bot.sqlite3
       ARTIFACT_NAME: donito-db
-      MAX_BOT_SECONDS: 19800
+      MAX_BOT_SECONDS: 120
       BACKUP_RUN_ID: ${{ github.event.inputs.backup_run_id || '' }}
 
     steps:
@@ -288,7 +288,7 @@ jobs:
 
           run_seconds = max(
               0,
-              min(19800, remaining)
+              min(120, remaining)
           )
 
           print(f"run_seconds={run_seconds}")
@@ -331,7 +331,7 @@ jobs:
           echo "safe_shutdown=$SAFE_SHUTDOWN" >> "$GITHUB_OUTPUT"
 
           if [ "$SAFE_SHUTDOWN" = true ] && \
-             [ "$RUN_SECONDS" -eq "$MAX_BOT_SECONDS" ]; then
+             [ "$RUN_SECONDS" -eq "$MAX_BOT_SECONDS" ] && [ -z "$BACKUP_RUN_ID" ]; then
 
             python - <<'PY' >> "$GITHUB_OUTPUT"
           from datetime import datetime, time, timedelta
