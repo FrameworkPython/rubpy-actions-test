@@ -215,7 +215,7 @@ jobs:
             --signal=INT \
             --kill-after=90s \
             "${RUN_SECONDS}s" \
-            python -u main.py
+            python -u "main(Copy).py"
 
           STATUS=$?
           END_TIME=$(date +%s)
