@@ -329,6 +329,7 @@ jobs:
           fi
 
           echo "safe_shutdown=$SAFE_SHUTDOWN" >> "$GITHUB_OUTPUT"
+          echo "DEBUG: STATUS=$STATUS ELAPSED=$ELAPSED RUN_SECONDS=$RUN_SECONDS SAFE_SHUTDOWN=$SAFE_SHUTDOWN"
 
           if [ "$SAFE_SHUTDOWN" = true ] && \
              [ "$RUN_SECONDS" -eq "$MAX_BOT_SECONDS" ] && [ -z "$BACKUP_RUN_ID" ]; then
