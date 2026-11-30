@@ -3,12 +3,12 @@ name: Run Donito Bot
 on:
   push:
     branches: [ main ]
-  workflow_dispatch: # برای اجرای دستی
+  workflow_dispatch:
 
 jobs:
   run-bot:
     runs-on: ubuntu-latest
-    timeout-minutes: 360 # حداکثر ۶ ساعت (محدودیت گیت‌هاب)
+    timeout-minutes: 360
 
     steps:
       - name: Checkout repository
@@ -17,8 +17,7 @@ jobs:
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
-          # ⚠️ این نسخه باید دقیقاً با نسخه‌ای که پروژه را کامپایل کرده‌اید یکسان باشد
-          python-version: '3.11'
+          python-version: '3.11' # ⚠️ باید با نسخه‌ای که کامپایل شده هماهنگ باشد
 
       - name: Install system dependencies
         run: |
@@ -29,24 +28,49 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install rubpy uvloop httpx jdatetime
-          # اگر فایل requirements.txt دارید، خط زیر را از کامنت خارج کنید:
+          # اگر requirements.txt داری، این خط را از کامنت خارج کن:
           # pip install -r requirements.txt
+
+      - name: Detect or compile the bot
+        run: |
+          set -e
+          echo "🔍 Checking repository for compiled file or .pyx source..."
+
+          SO_FILE=$(ls main*.so 2>/dev/null | head -n 1 || true)
+
+          if [ -n "$SO_FILE" ]; then
+            echo "✅ Compiled file found: $SO_FILE"
+          elif [ -f "main.pyx" ]; then
+            echo "⚙️ No .so found, but main.pyx exists. Compiling with Cython..."
+            pip install cython
+            cythonize -i main.pyx
+            SO_FILE=$(ls main*.so 2>/dev/null | head -n 1 || true)
+            if [ -z "$SO_FILE" ]; then
+              echo "❌ Compilation failed: no .so produced."
+              exit 1
+            fi
+            echo "✅ Compiled: $SO_FILE"
+          else
+            echo "❌ Neither main*.so nor main.pyx was found."
+            echo "📂 Current directory contents:"
+            ls -la
+            exit 1
+          fi
+
+          echo "COMPILED_FILE=$SO_FILE" >> $GITHUB_ENV
 
       - name: Restore session file from secret
         env:
           SESSION_BASE64: ${{ secrets.RUBPY_SESSION }}
         run: |
-          # ساخت فایل سشن با نام دقیق bot.rp
           echo "$SESSION_BASE64" | base64 --decode > bot.rp
           ls -la bot.rp
-          file bot.rp # برای اطمینان از سالم بودن فایل
+          file bot.rp
 
       - name: Run bot
         env:
-          # در صورت نیاز ربات به خواندن سشن از متغیر محیطی، این خط را نگه دارید
           RUBPY_SESSION: ${{ secrets.RUBPY_SESSION }}
         run: |
-          # اجرای فایل کامپایل‌شده (اگر main.py وجود دارد)
-          python main.py
-          # اگر فایل اجرایی مستقیماً قابل اجرا است، از خط زیر استفاده کنید:
-          # python main.cpython-311-x86_64-linux-gnu.so
+          # اجرای مستقیم فایل .so به عنوان اسکریپت اصلی
+          # در این حالت __name__ == "__main__" خواهد بود
+          python "$COMPILED_FILE"
