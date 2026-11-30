@@ -1,16 +1,39 @@
 
-name: Build and Run Cython Bot
+name: DonitoBot Cython Build and Runner
 
 on:
+  schedule:
+    - cron: '0 15 * * *'
+      timezone: 'Asia/Tehran '
+
   workflow_dispatch:
+    inputs:
+      restore_run_id:
+        description: 'Previous workflow run ID for database restore'
+        required: false
+        type: string
+        default: ''
 
 permissions:
   contents: write
+  actions: write
+
+concurrency:
+  group: donito-bot-runner
+  cancel-in-progress: false
 
 jobs:
-  build-and-run:
+  run-bot:
     runs-on: ubuntu-latest
-    timeout-minutes: 350
+    timeout-minutes: 355
+
+    env:
+      TZ: Asia/Tehran 
+      DB_NAME: donito_bot.sqlite3
+      ARTIFACT_NAME: donito-db
+      MAX_BOT_SECONDS: '19800'
+      RESTORE_RUN_ID: ${{ github.event.inputs.restore_run_id || '' }}
+      DB_BACKUP_KEY: ${{ secrets.DB_BACKUP_KEY }}
 
     steps:
       - name: Checkout repository
@@ -18,28 +41,163 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Setup Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.14"
-
-      - name: Install build tools
+      - name: Check daily active window
+        id: window
+        shell: bash
         run: |
-          python -m pip install --upgrade pip
-          python -m pip install Cython==3.3.0 setuptools wheel
+          set -euo pipefail
 
-      - name: Install project requirements
-        run: |
-          if [ -f requirements.txt ]; then
-            python -m pip install -r requirements.txt
+          HOUR="$(date +%H)"
+          MINUTE="$(date +%M)"
+          NOW_MINUTES=$((10#$HOUR * 60 + 10#$MINUTE))
+
+          if (( NOW_MINUTES >= 900 || NOW_MINUTES < 60 )); then
+            echo 'active=true' >> "$GITHUB_OUTPUT"
+            echo "Active window: $(date)"
+          else
+            echo 'active=false' >> "$GITHUB_OUTPUT"
+            echo "Outside active window: $(date)"
           fi
 
+      - name: Setup Python
+        if: steps.window.outputs.active == 'true'
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.14'
+
+      - name: Install dependencies
+        if: steps.window.outputs.active == 'true'
+        run: |
+          set -euo pipefail
+
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+          python -m pip install Cython==3.3.0 setuptools wheel cryptography
+
+      - name: Verify backup encryption key
+        if: steps.window.outputs.active == 'true'
+        run: |
+          python - <<'PY'
+          import os
+          from cryptography.fernet import Fernet
+
+          key = os.environ.get("DB_BACKUP_KEY", "")
+
+          if not key:
+              raise SystemExit("DB_BACKUP_KEY secret is missing")
+
+          Fernet(key.encode())
+          print("Backup encryption key is valid")
+          PY
+
+      - name: Restore previous encrypted database
+        id: restore
+        if: steps.window.outputs.active == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          API="https://api.github.com/repos/${GITHUB_REPOSITORY}"
+
+          if [[ -n "$RESTORE_RUN_ID" ]]; then
+            ARTIFACTS_URL="$API/actions/runs/$RESTORE_RUN_ID/artifacts?name=$ARTIFACT_NAME&per_page=100"
+          else
+            ARTIFACTS_URL="$API/actions/artifacts?name=$ARTIFACT_NAME&per_page=100"
+          fi
+
+          RESPONSE="$(curl --fail --silent --show-error \
+            -H "Accept: application/vnd.github+json" \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            "$ARTIFACTS_URL")"
+
+          ARTIFACT_ID="$(jq -r '
+            [.artifacts[]? | select(.expired == false)]
+            | sort_by(.created_at)
+            | last
+            | .id // empty
+          ' <<< "$RESPONSE")"
+
+          if [[ -z "$ARTIFACT_ID" ]]; then
+            if [[ -n "$RESTORE_RUN_ID" ]]; then
+              echo "::error::Previous database artifact not found"
+              exit 1
+            fi
+
+            echo "First run: no previous database backup"
+            exit 0
+          fi
+
+          curl --fail --silent --show-error --location --retry 3 \
+            -H "Accept: application/vnd.github+json" \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            "$API/actions/artifacts/$ARTIFACT_ID/zip" \
+            --output /tmp/donito-db.zip
+
+          mkdir -p /tmp/donito-db-restore
+          unzip -q /tmp/donito-db.zip -d /tmp/donito-db-restore
+
+          ENCRYPTED_DB="$(find /tmp/donito-db-restore \
+            -type f -name 'donito_bot.sqlite3.fernet' -print -quit)"
+
+          if [[ -z "$ENCRYPTED_DB" ]]; then
+            echo "::error::Encrypted database file is missing"
+            exit 1
+          fi
+
+          python - "$ENCRYPTED_DB" "$DB_NAME" <<'PY'
+          import os
+          import sqlite3
+          import sys
+          from pathlib import Path
+          from cryptography.fernet import Fernet, InvalidToken
+
+          encrypted_path = Path(sys.argv[1])
+          target_path = Path(sys.argv[2])
+          temporary_path = target_path.with_name(target_path.name + ".restore")
+
+          try:
+              raw_database = Fernet(
+                  os.environ["DB_BACKUP_KEY"].encode()
+              ).decrypt(encrypted_path.read_bytes())
+          except InvalidToken as error:
+              raise SystemExit(
+                  "Database decryption failed. Check DB_BACKUP_KEY."
+              ) from error
+
+          temporary_path.write_bytes(raw_database)
+
+          connection = sqlite3.connect(
+              f"file:{temporary_path.resolve()}?mode=ro",
+              uri=True
+          )
+
+          try:
+              integrity = connection.execute(
+                  "PRAGMA integrity_check"
+              ).fetchone()[0]
+
+              if integrity != "ok":
+                  raise SystemExit(
+                      f"Database integrity check failed: {integrity}"
+                  )
+          finally:
+              connection.close()
+
+          temporary_path.replace(target_path)
+          print("Database restored and verified")
+          PY
+
       - name: Restore Rubpy session
+        if: steps.window.outputs.active == 'true'
         env:
           RUBPY_SESSION: ${{ secrets.RUBPY_SESSION }}
         run: |
-          if [ -z "$RUBPY_SESSION" ]; then
-            echo "ERROR: RUBPY_SESSION secret is empty"
+          set -euo pipefail
+
+          if [[ -z "${RUBPY_SESSION:-}" ]]; then
+            echo "::error::RUBPY_SESSION secret is missing"
             exit 1
           fi
 
@@ -51,87 +209,367 @@ jobs:
 
           path = Path("bot.rp")
 
-          if not path.exists() or path.stat().st_size == 0:
-              raise SystemExit("ERROR: bot.rp is missing or empty")
+          if not path.is_file() or path.stat().st_size == 0:
+              raise SystemExit("Rubpy session is missing or empty")
 
           connection = sqlite3.connect(
               "file:bot.rp?mode=ro",
               uri=True
           )
 
-          result = connection.execute(
-              "PRAGMA integrity_check"
-          ).fetchone()[0]
+          try:
+              result = connection.execute(
+                  "PRAGMA integrity_check"
+              ).fetchone()[0]
+          finally:
+              connection.close()
 
-          connection.close()
-
-          print("SQLite integrity check:", result)
+          print("Session integrity:", result)
 
           if result != "ok":
-              raise SystemExit("ERROR: Invalid SQLite session database")
+              raise SystemExit("Invalid Rubpy session database")
           PY
 
-      - name: Build Cython extension
+      - name: Check or Build Cython Extension
+        id: cython
+        if: steps.window.outputs.active == 'true'
+        shell: bash
         run: |
-          if [ ! -f main.pyx ]; then
-            echo "ERROR: main.pyx not found"
-            exit 1
-          fi
+          set -euo pipefail
 
-          if [ ! -f cython_setup.py ]; then
-            echo "ERROR: cython_setup.py not found"
-            exit 1
-          fi
-
-          python cython_setup.py build_ext --inplace
-
-      - name: Verify compiled module
-        run: |
           SO_FILE="main.cpython-314-x86_64-linux-gnu.so"
 
-          if [ ! -f "$SO_FILE" ]; then
-            echo "ERROR: Compiled module not found"
-            ls -lah
-            exit 1
+          if [[ -f "$SO_FILE" ]]; then
+            echo "Compiled extension already exists."
+            echo "Skipping Cython compilation."
+            echo "built=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "Compiled extension not found."
+            echo "Starting Cython compilation..."
+
+            test -f main.pyx || {
+              echo "::error::main.pyx not found"
+              exit 1
+            }
+
+            test -f cython_setup.py || {
+              echo "::error::cython_setup.py not found"
+              exit 1
+            }
+
+            python cython_setup.py build_ext --inplace
+
+            if [[ ! -f "$SO_FILE" ]]; then
+              echo "::error::Compiled extension not found"
+              find . -maxdepth 3 -name 'main*.so' -print
+              exit 1
+            fi
+
+            echo "built=true" >> "$GITHUB_OUTPUT"
+            echo "Cython compilation completed."
           fi
 
           file "$SO_FILE"
 
+      - name: Verify compiled module
+        id: verify
+        if: steps.window.outputs.active == 'true'
+        run: |
+          set -euo pipefail
+
           python - <<'PY'
           import importlib.util
+          import sys
+          from pathlib import Path
+
+          so_file = Path(
+              "main.cpython-314-x86_64-linux-gnu.so"
+          )
+
+          if not so_file.is_file():
+              raise SystemExit("Compiled module does not exist")
 
           spec = importlib.util.spec_from_file_location(
               "main",
-              "./main.cpython-314-x86_64-linux-gnu.so"
+              str(so_file.resolve())
           )
 
           if spec is None or spec.loader is None:
-              raise SystemExit("ERROR: Cannot load compiled module")
+              raise SystemExit("Cannot load compiled module")
 
           module = importlib.util.module_from_spec(spec)
+          sys.modules["main"] = module
           spec.loader.exec_module(module)
 
           if not callable(getattr(module, "main", None)):
-              raise SystemExit("ERROR: main.main() is not available")
+              raise SystemExit(
+                  "main() is not available in compiled module"
+              )
 
           print("Compiled module imported successfully")
-          print("main.main() is available")
+          print("main() function verified")
           PY
 
-      - name: Commit compiled module
+      - name: Commit compiled extension
+        if: steps.window.outputs.active == 'true' && steps.cython.outputs.built == 'true'
+        shell: bash
         run: |
+          set -euo pipefail
+
           git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git config user.email \
+            "41898282+github-actions[bot]@users.noreply.github.com"
 
           git add main.cpython-314-x86_64-linux-gnu.so
 
           if git diff --cached --quiet; then
-            echo "No compiled module changes to commit"
+            echo "No changes to commit"
           else
             git commit -m "Build Linux Cython extension"
-            git push
+            git push origin HEAD:${GITHUB_REF_NAME}
           fi
 
-      - name: Run bot
+      - name: Calculate remaining active time
+        id: runtime
+        if: steps.window.outputs.active == 'true'
         run: |
-          python -u -c "import main; main.main()"
+          python - <<'PY' >> "$GITHUB_OUTPUT"
+          from datetime import datetime, time, timedelta
+          from zoneinfo import ZoneInfo
+
+          zone = ZoneInfo("Asia/Tehran ")
+          now = datetime.now(zone)
+          current_time = now.time().replace(tzinfo=None)
+
+          if current_time >= time(15, 0):
+              end_time = datetime.combine(
+                  now.date() + timedelta(days=1),
+                  time(1, 0),
+                  tzinfo=zone
+              )
+          elif current_time < time(1, 0):
+              end_time = datetime.combine(
+                  now.date(),
+                  time(1, 0),
+                  tzinfo=zone
+              )
+          else:
+              end_time = now
+
+          seconds_left = int((end_time - now).total_seconds()) - 90
+          run_seconds = max(0, min(19800, seconds_left))
+
+          print(f"run_seconds={run_seconds}")
+          print(f"seconds_left={max(0, seconds_left)}")
+          PY
+
+      - name: Run compiled bot
+        id: bot
+        if: steps.window.outputs.active == 'true' && steps.runtime.outputs.run_seconds != '0'
+        env:
+          RUN_SECONDS: ${{ steps.runtime.outputs.run_seconds }}
+        shell: bash
+        run: |
+          set +e
+
+          START_TIME="$(date +%s)"
+
+          cat > /tmp/run_compiled.py <<'PY'
+          import importlib.util
+          import os
+          import sys
+
+          sys.path.insert(0, os.getcwd())
+
+          module_path = os.path.abspath(
+              "main.cpython-314-x86_64-linux-gnu.so"
+          )
+
+          spec = importlib.util.spec_from_file_location(
+              "main",
+              module_path
+          )
+
+          if spec is None or spec.loader is None:
+              raise RuntimeError("Cannot load compiled module")
+
+          module = importlib.util.module_from_spec(spec)
+          sys.modules["main"] = module
+          spec.loader.exec_module(module)
+
+          if not callable(getattr(module, "main", None)):
+              raise RuntimeError("Compiled main() is unavailable")
+
+          print("Starting compiled DonitoBot")
+          module.main()
+          PY
+
+          timeout --preserve-status \
+            --signal=INT \
+            --kill-after=90s \
+            "${RUN_SECONDS}s" \
+            python -u /tmp/run_compiled.py
+
+          EXIT_CODE=$?
+          END_TIME="$(date +%s)"
+          ELAPSED=$((END_TIME - START_TIME))
+
+          set -e
+
+          GRACEFUL=false
+
+          if [[ "$EXIT_CODE" -eq 0 ]] && (( ELAPSED >= RUN_SECONDS - 15 )); then
+            GRACEFUL=true
+          fi
+
+          echo "exit_code=$EXIT_CODE" >> "$GITHUB_OUTPUT"
+          echo "elapsed_seconds=$ELAPSED" >> "$GITHUB_OUTPUT"
+          echo "graceful=$GRACEFUL" >> "$GITHUB_OUTPUT"
+
+          if [[ "$GRACEFUL" == true ]] && [[ "$RUN_SECONDS" -eq "$MAX_BOT_SECONDS" ]]; then
+            python - <<'PY' >> "$GITHUB_OUTPUT"
+          from datetime import datetime, time, timedelta
+          from zoneinfo import ZoneInfo
+
+          zone = ZoneInfo("Asia/Tehran ")
+          now = datetime.now(zone)
+          current_time = now.time().replace(tzinfo=None)
+
+          if current_time >= time(15, 0):
+              end_time = datetime.combine(
+                  now.date() + timedelta(days=1),
+                  time(1, 0),
+                  tzinfo=zone
+              )
+          elif current_time < time(1, 0):
+              end_time = datetime.combine(
+                  now.date(),
+                  time(1, 0),
+                  tzinfo=zone
+              )
+          else:
+              end_time = now
+
+          remaining = int((end_time - now).total_seconds())
+          print(f"chain_next={str(remaining > 180).lower()}")
+          PY
+          else
+            echo "chain_next=false" >> "$GITHUB_OUTPUT"
+          fi
+
+          echo "Exit code: $EXIT_CODE"
+          echo "Elapsed: $ELAPSED seconds"
+          echo "Graceful shutdown: $GRACEFUL"
+
+      - name: Create and encrypt SQLite backup
+        id: snapshot
+        if: steps.bot.outcome == 'success'
+        run: |
+          set -euo pipefail
+
+          mkdir -p backup
+
+          python - <<'PY'
+          import os
+          import sqlite3
+          from pathlib import Path
+          from cryptography.fernet import Fernet
+
+          database_path = Path("donito_bot.sqlite3")
+          temporary_backup = Path("backup/donito_bot.sqlite3")
+          encrypted_backup = Path(
+              "backup/donito_bot.sqlite3.fernet"
+          )
+
+          if not database_path.is_file():
+              raise SystemExit("SQLite database file was not created")
+
+          source = sqlite3.connect(database_path, timeout=30)
+          destination = sqlite3.connect(temporary_backup)
+
+          try:
+              source.backup(
+                  destination,
+                  pages=256,
+                  sleep=0.1
+              )
+
+              result = destination.execute(
+                  "PRAGMA integrity_check"
+              ).fetchone()[0]
+
+              if result != "ok":
+                  raise SystemExit(
+                      f"Backup integrity check failed: {result}"
+                  )
+          finally:
+              destination.close()
+              source.close()
+
+          key = os.environ["DB_BACKUP_KEY"].encode()
+
+          encrypted_backup.write_bytes(
+              Fernet(key).encrypt(
+                  temporary_backup.read_bytes()
+              )
+          )
+
+          temporary_backup.unlink()
+
+          print("Encrypted database backup created")
+          PY
+
+      - name: Upload encrypted database artifact
+        id: upload
+        if: steps.snapshot.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: donito-db
+          path: backup/donito_bot.sqlite3.fernet
+          retention-days: 14
+          if-no-files-found: error
+
+      - name: Verify graceful shutdown
+        if: steps.bot.outcome == 'success' && steps.bot.outputs.graceful != 'true'
+        run: |
+          echo "::error::Bot did not complete a verified graceful shutdown"
+          exit 1
+
+      - name: Trigger next Job
+        if: steps.bot.outputs.graceful == 'true' && steps.bot.outputs.chain_next == 'true' && steps.upload.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPOSITORY: ${{ github.repository }}
+          REF_NAME: ${{ github.ref_name }}
+          CURRENT_RUN_ID: ${{ github.run_id }}
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          RESPONSE="$(mktemp)"
+
+          PAYLOAD="$(jq -n \
+            --arg ref "$REF_NAME" \
+            --arg run_id "$CURRENT_RUN_ID" \
+            '{ref: $ref, inputs: {restore_run_id: $run_id}}')"
+
+          HTTP_STATUS="$(curl --silent --show-error \
+            --output "$RESPONSE" \
+            --write-out '%{http_code}' \
+            --request POST \
+            --url "https://api.github.com/repos/${REPOSITORY}/actions/workflows/main.yml/dispatches" \
+            --header 'Accept: application/vnd.github+json' \
+            --header "Authorization: Bearer ${GH_TOKEN}" \
+            --header 'Content-Type: application/json' \
+            --data "$PAYLOAD")"
+
+          echo "HTTP status: $HTTP_STATUS"
+          cat "$RESPONSE"
+          rm -f "$RESPONSE"
+
+          if [[ "$HTTP_STATUS" != '204' ]]; then
+            echo "::error::Could not trigger next Job"
+            exit 1
+          fi
+
+          echo "Next Job successfully requested"
