@@ -5,6 +5,9 @@ on:
     branches: [ main ]
   workflow_dispatch:
 
+permissions:
+  contents: write # برای کامیت خودکار .so
+
 jobs:
   run-bot:
     runs-on: ubuntu-latest
@@ -17,7 +20,7 @@ jobs:
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
-          python-version: '3.11' # ⚠️ باید با نسخه‌ای که کامپایل شده هماهنگ باشد
+          python-version: '3.11' # ⚠️ باید با نسخه‌ای که کامپایل شده یکسان باشد
 
       - name: Install system dependencies
         run: |
@@ -27,22 +30,18 @@ jobs:
       - name: Install Python dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install rubpy uvloop httpx jdatetime
-          # اگر requirements.txt داری، این خط را از کامنت خارج کن:
-          # pip install -r requirements.txt
+          pip install rubpy uvloop httpx jdatetime cython
 
       - name: Detect or compile the bot
         run: |
           set -e
           echo "🔍 Checking repository for compiled file or .pyx source..."
-
           SO_FILE=$(ls main*.so 2>/dev/null | head -n 1 || true)
 
           if [ -n "$SO_FILE" ]; then
             echo "✅ Compiled file found: $SO_FILE"
           elif [ -f "main.pyx" ]; then
             echo "⚙️ No .so found, but main.pyx exists. Compiling with Cython..."
-            pip install cython
             cythonize -i main.pyx
             SO_FILE=$(ls main*.so 2>/dev/null | head -n 1 || true)
             if [ -z "$SO_FILE" ]; then
@@ -50,14 +49,23 @@ jobs:
               exit 1
             fi
             echo "✅ Compiled: $SO_FILE"
+            echo "NEWLY_COMPILED=true" >> $GITHUB_ENV
           else
             echo "❌ Neither main*.so nor main.pyx was found."
-            echo "📂 Current directory contents:"
             ls -la
             exit 1
           fi
+          echo "SO_FILE=$SO_FILE" >> $GITHUB_ENV
 
-          echo "COMPILED_FILE=$SO_FILE" >> $GITHUB_ENV
+      - name: Commit compiled .so to repository
+        if: env.NEWLY_COMPILED == 'true'
+        run: |
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "github-actions[bot]@users.noreply.github.com"
+          # -f برای دور زدن .gitignore در صورت نیاز
+          git add -f "$SO_FILE"
+          git commit -m "🤖 Auto-compile: update $SO_FILE [skip ci]" || echo "⚠️ No changes to commit"
+          git push
 
       - name: Restore session file from secret
         env:
@@ -67,10 +75,10 @@ jobs:
           ls -la bot.rp
           file bot.rp
 
-      - name: Run bot
+      - name: Run bot as module
         env:
           RUBPY_SESSION: ${{ secrets.RUBPY_SESSION }}
         run: |
-          # اجرای مستقیم فایل .so به عنوان اسکریپت اصلی
-          # در این حالت __name__ == "__main__" خواهد بود
-          python "$COMPILED_FILE"
+          # ماژول کامپایل‌شده را import کرده و متد run() ربات را صدا می‌زنیم
+          # روشن بودن این خط، هم حالت run در سطح ماژول و هم داخل if __name__ را پوشش می‌دهد
+          python -c "import main; main.bot.run()"
