@@ -24,8 +24,11 @@ jobs:
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
+
           if [ -f requirements.txt ]; then
             pip install -r requirements.txt
+          else
+            echo "WARNING: requirements.txt not found."
           fi
 
       - name: Restore Rubpy session
@@ -33,18 +36,49 @@ jobs:
           RUBPY_SESSION: ${{ secrets.RUBPY_SESSION }}
         run: |
           if [ -z "$RUBPY_SESSION" ]; then
-            echo "RUBPY_SESSION secret is empty!"
+            echo "ERROR: RUBPY_SESSION secret is empty!"
             exit 1
           fi
+
           printf '%s' "$RUBPY_SESSION" > bot.rp
-          echo "Session restored."
+          echo "Session restored successfully."
 
       - name: Check runtime files
         run: |
-          test -f main.cpython-314-x86_64-linux-gnu.so
-          test -f bot.rp
-          test -f donito_bot.sqlite3
+          echo "=== Current directory ==="
+          pwd
+
+          echo "=== Available files ==="
+          ls -lah
+
+          echo "=== Checking required files ==="
+
+          MISSING=0
+
+          for f in \
+            main.cpython-314-x86_64-linux-gnu.so \
+            bot.rp \
+            donito_bot.sqlite3
+          do
+            if [ -f "$f" ]; then
+              echo "FOUND: $f"
+            else
+              echo "MISSING: $f"
+              MISSING=1
+            fi
+          done
+
+          if [ "$MISSING" -ne 0 ]; then
+            echo "ERROR: Required runtime files are missing."
+            exit 1
+          fi
+
+          echo "=== Binary information ==="
           file main.cpython-314-x86_64-linux-gnu.so
+
+      - name: Test compiled module
+        run: |
+          python -c "import main; print('Module imported:', main.__file__); print('Main callable:', callable(main.main))"
 
       - name: Run bot
         run: |
