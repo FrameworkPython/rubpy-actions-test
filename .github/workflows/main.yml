@@ -41,45 +41,57 @@ jobs:
           fi
 
           printf '%s' "$RUBPY_SESSION" > bot.rp
-          echo "Session restored successfully."
+          echo "Session restored."
 
-      - name: Check runtime files
+      - name: Find runtime files
         run: |
-          echo "=== Current directory ==="
+          echo "=== Repository directory ==="
           pwd
 
-          echo "=== Available files ==="
-          ls -lah
+          echo "=== All repository files ==="
+          find . -maxdepth 5 -type f \
+            ! -path './.git/*' \
+            -printf '%p (%s bytes)\n' | sort
 
-          echo "=== Checking required files ==="
+          echo "=== Compiled modules ==="
+          find . -type f -name 'main*.so' \
+            ! -path './.git/*' -print
 
-          MISSING=0
+          echo "=== Databases ==="
+          find . -type f \( \
+            -name '*.sqlite3' -o \
+            -name '*.db' -o \
+            -name '*.sqlite' \
+          \) ! -path './.git/*' -print
 
-          for f in \
-            main.cpython-314-x86_64-linux-gnu.so \
-            bot.rp \
-            donito_bot.sqlite3
-          do
-            if [ -f "$f" ]; then
-              echo "FOUND: $f"
-            else
-              echo "MISSING: $f"
-              MISSING=1
-            fi
-          done
+      - name: Locate and verify compiled module
+        id: module
+        run: |
+          SO_FILE=$(find . -type f \
+            -name 'main.cpython-314-x86_64-linux-gnu.so' \
+            ! -path './.git/*' | head -n 1)
 
-          if [ "$MISSING" -ne 0 ]; then
-            echo "ERROR: Required runtime files are missing."
+          if [ -z "$SO_FILE" ]; then
+            echo "ERROR: Compiled Linux module not found!"
             exit 1
           fi
 
-          echo "=== Binary information ==="
-          file main.cpython-314-x86_64-linux-gnu.so
+          echo "MODULE_PATH=$SO_FILE" >> "$GITHUB_ENV"
+          echo "Compiled module: $SO_FILE"
+          file "$SO_FILE"
 
       - name: Test compiled module
         run: |
-          python -c "import main; print('Module imported:', main.__file__); print('Main callable:', callable(main.main))"
+          MODULE_DIR=$(dirname "$MODULE_PATH")
+          MODULE_NAME=$(basename "$MODULE_PATH" .so)
+
+          cd "$MODULE_DIR"
+
+          python -c "import main; print('Module:', main.__file__); print('Main callable:', callable(main.main))"
 
       - name: Run bot
         run: |
+          MODULE_DIR=$(dirname "$MODULE_PATH")
+          cd "$MODULE_DIR"
+
           python -u -c "import main; main.main()"
