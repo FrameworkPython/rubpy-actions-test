@@ -4,7 +4,7 @@ name: DonitoBot Cython Build and Runner
 on:
   schedule:
     - cron: '0 15 * * *'
-      timezone: 'Asia/Tehran '
+      timezone: 'Asia/Baku'
 
   workflow_dispatch:
     inputs:
@@ -28,7 +28,7 @@ jobs:
     timeout-minutes: 355
 
     env:
-      TZ: Asia/Tehran 
+      TZ: Asia/Baku
       DB_NAME: donito_bot.sqlite3
       ARTIFACT_NAME: donito-db
       MAX_BOT_SECONDS: '19800'
@@ -337,7 +337,7 @@ jobs:
           from datetime import datetime, time, timedelta
           from zoneinfo import ZoneInfo
 
-          zone = ZoneInfo("Asia/Tehran ")
+          zone = ZoneInfo("Asia/Baku")
           now = datetime.now(zone)
           current_time = now.time().replace(tzinfo=None)
 
@@ -431,7 +431,7 @@ jobs:
           from datetime import datetime, time, timedelta
           from zoneinfo import ZoneInfo
 
-          zone = ZoneInfo("Asia/Tehran ")
+          zone = ZoneInfo("Asia/Baku")
           now = datetime.now(zone)
           current_time = now.time().replace(tzinfo=None)
 
