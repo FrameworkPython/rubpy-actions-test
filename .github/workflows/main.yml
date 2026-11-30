@@ -1,34 +1,37 @@
 
-name: Run Compiled Bot
+name: Build and Run Cython Bot
 
 on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
-  run:
+  build-and-run:
     runs-on: ubuntu-latest
     timeout-minutes: 350
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Setup Python
         uses: actions/setup-python@v5
         with:
-          python-version: '3.14'
+          python-version: "3.14"
 
-      - name: Install dependencies
+      - name: Install build tools
         run: |
           python -m pip install --upgrade pip
+          python -m pip install Cython==3.3.0 setuptools wheel
 
+      - name: Install project requirements
+        run: |
           if [ -f requirements.txt ]; then
-            pip install -r requirements.txt
-          else
-            echo "WARNING: requirements.txt not found."
+            python -m pip install -r requirements.txt
           fi
 
       - name: Restore Rubpy session
@@ -36,62 +39,99 @@ jobs:
           RUBPY_SESSION: ${{ secrets.RUBPY_SESSION }}
         run: |
           if [ -z "$RUBPY_SESSION" ]; then
-            echo "ERROR: RUBPY_SESSION secret is empty!"
+            echo "ERROR: RUBPY_SESSION secret is empty"
             exit 1
           fi
 
-          printf '%s' "$RUBPY_SESSION" > bot.rp
-          echo "Session restored."
+          printf '%s' "$RUBPY_SESSION" | base64 --decode > bot.rp
 
-      - name: Find runtime files
+          python - <<'PY'
+          import sqlite3
+          from pathlib import Path
+
+          path = Path("bot.rp")
+
+          if not path.exists() or path.stat().st_size == 0:
+              raise SystemExit("ERROR: bot.rp is missing or empty")
+
+          connection = sqlite3.connect(
+              "file:bot.rp?mode=ro",
+              uri=True
+          )
+
+          result = connection.execute(
+              "PRAGMA integrity_check"
+          ).fetchone()[0]
+
+          connection.close()
+
+          print("SQLite integrity check:", result)
+
+          if result != "ok":
+              raise SystemExit("ERROR: Invalid SQLite session database")
+          PY
+
+      - name: Build Cython extension
         run: |
-          echo "=== Repository directory ==="
-          pwd
-
-          echo "=== All repository files ==="
-          find . -maxdepth 5 -type f \
-            ! -path './.git/*' \
-            -printf '%p (%s bytes)\n' | sort
-
-          echo "=== Compiled modules ==="
-          find . -type f -name 'main*.so' \
-            ! -path './.git/*' -print
-
-          echo "=== Databases ==="
-          find . -type f \( \
-            -name '*.sqlite3' -o \
-            -name '*.db' -o \
-            -name '*.sqlite' \
-          \) ! -path './.git/*' -print
-
-      - name: Locate and verify compiled module
-        id: module
-        run: |
-          SO_FILE=$(find . -type f \
-            -name 'main.cpython-314-x86_64-linux-gnu.so' \
-            ! -path './.git/*' | head -n 1)
-
-          if [ -z "$SO_FILE" ]; then
-            echo "ERROR: Compiled Linux module not found!"
+          if [ ! -f main.pyx ]; then
+            echo "ERROR: main.pyx not found"
             exit 1
           fi
 
-          echo "MODULE_PATH=$SO_FILE" >> "$GITHUB_ENV"
-          echo "Compiled module: $SO_FILE"
+          if [ ! -f cython_setup.py ]; then
+            echo "ERROR: cython_setup.py not found"
+            exit 1
+          fi
+
+          python cython_setup.py build_ext --inplace
+
+      - name: Verify compiled module
+        run: |
+          SO_FILE="main.cpython-314-x86_64-linux-gnu.so"
+
+          if [ ! -f "$SO_FILE" ]; then
+            echo "ERROR: Compiled module not found"
+            ls -lah
+            exit 1
+          fi
+
           file "$SO_FILE"
 
-      - name: Test compiled module
+          python - <<'PY'
+          import importlib.util
+
+          spec = importlib.util.spec_from_file_location(
+              "main",
+              "./main.cpython-314-x86_64-linux-gnu.so"
+          )
+
+          if spec is None or spec.loader is None:
+              raise SystemExit("ERROR: Cannot load compiled module")
+
+          module = importlib.util.module_from_spec(spec)
+          spec.loader.exec_module(module)
+
+          if not callable(getattr(module, "main", None)):
+              raise SystemExit("ERROR: main.main() is not available")
+
+          print("Compiled module imported successfully")
+          print("main.main() is available")
+          PY
+
+      - name: Commit compiled module
         run: |
-          MODULE_DIR=$(dirname "$MODULE_PATH")
-          MODULE_NAME=$(basename "$MODULE_PATH" .so)
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
-          cd "$MODULE_DIR"
+          git add main.cpython-314-x86_64-linux-gnu.so
 
-          python -c "import main; print('Module:', main.__file__); print('Main callable:', callable(main.main))"
+          if git diff --cached --quiet; then
+            echo "No compiled module changes to commit"
+          else
+            git commit -m "Build Linux Cython extension"
+            git push
+          fi
 
       - name: Run bot
         run: |
-          MODULE_DIR=$(dirname "$MODULE_PATH")
-          cd "$MODULE_DIR"
-
           python -u -c "import main; main.main()"
