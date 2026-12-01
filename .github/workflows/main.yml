@@ -39,14 +39,33 @@ jobs:
 
       - name: Patch & Compile
         run: |
-          # 1. پچ کردن کد اصلی
           python patch_bot.py
           
-          # 2. کامپایل با Cython
-          if [ -f "main.pyx" ]; then
-            echo "⚙️ Compiling main.pyx..."
-            cythonize -i main.pyx
+          echo "NEWLY_COMPILED=false" >> $GITHUB_ENV
+          
+          # ✅ چک میکنیم اگر فایل so وجود دارد، کامپایل نکن
+          if ls main*.so >/dev/null 2>&1; then
+            echo "✅ Compiled .so file found. Skipping compilation."
+          else
+            echo "⚙️ No .so found. Compiling with Cython..."
+            if [ -f "main.pyx" ]; then
+              cythonize -i main.pyx
+            elif [ -f "main.py" ]; then
+              cp main.py main.pyx
+              cythonize -i main.pyx
+            fi
+            echo "NEWLY_COMPILED=true" >> $GITHUB_ENV
           fi
+
+      - name: Commit Newly Compiled .so
+        if: env.NEWLY_COMPILED == 'true'
+        run: |
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "github-actions[bot]@users.noreply.github.com"
+          git add -f main*.so
+          git commit -m "Auto-compile: add main.so [skip ci]" || echo "No changes"
+          git pull --rebase origin main || true
+          git push || true
 
       - name: Restore session
         env:
@@ -61,10 +80,11 @@ jobs:
           set +e
           if [ "$JOB_ID" == "1" ]; then
             echo "▶️ Job 1: Running bot for 2 minutes..."
-            timeout 120 python -c "import main; main.bot.run()"
+            # ✅ استفاده از SIGINT به جای SIGTERM تا ربات فرصت ذخیره دیتابیس را داشته باشد
+            timeout --signal=SIGINT 120 python -c "import main; main.bot.run()"
           elif [ "$JOB_ID" == "2" ]; then
             echo "▶️ Job 2: Running bot for 1 minute..."
-            timeout 60 python -c "import main; main.bot.run()"
+            timeout --signal=SIGINT 60 python -c "import main; main.bot.run()"
           fi
           echo "⏹ Job $JOB_ID ended."
           exit 0
@@ -74,11 +94,8 @@ jobs:
         run: |
           git config --global user.name "github-actions[bot]"
           git config --global user.email "github-actions[bot]@users.noreply.github.com"
-          
-          # پاک کردن سشن که نباید پوش شود
           rm -f bot.rp
           
-          # ✅ فقط دیتابیس را ذخیره می‌کنیم (بازی‌ها هم داخلش هستند)
           git add -f donito_bot.sqlite3* 2>/dev/null || true
           
           if git diff --staged --quiet; then
