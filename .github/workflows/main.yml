@@ -32,13 +32,21 @@ jobs:
 
       - name: Install dependencies
         run: |
-          # ✅ نصب پیش‌نیازهای سیستمی برای OpenCV در محیط بدون گرافیک گیت‌هاب
           sudo apt-get update
-          sudo apt-get install -y libgl1 libglib2.0-0
-          
+          sudo apt-get install -y libgl1 libglib2.0-0 sqlite3 libsqlite3-dev build-essential python3-dev
           python -m pip install --upgrade pip
-          # ✅ استفاده از opencv-python-headless و numpy
-          pip install rubpy uvloop httpx jdatetime numpy opencv-python-headless
+          pip install rubpy uvloop httpx jdatetime numpy opencv-python-headless cython
+
+      - name: Patch & Compile
+        run: |
+          # 1. پچ کردن کد اصلی
+          python patch_bot.py
+          
+          # 2. کامپایل با Cython
+          if [ -f "main.pyx" ]; then
+            echo "⚙️ Compiling main.pyx..."
+            cythonize -i main.pyx
+          fi
 
       - name: Restore session
         env:
@@ -61,31 +69,33 @@ jobs:
           echo "⏹ Job $JOB_ID ended."
           exit 0
 
-      - name: Save Database and State
-        if: always() # ✅ حتی اگر ربات کرش کرد یا تایم‌اوت شد، دیتابیس ذخیره شود
+      - name: Save Database to Repo
+        if: always()
         run: |
           git config --global user.name "github-actions[bot]"
           git config --global user.email "github-actions[bot]@users.noreply.github.com"
           
-          # پاک کردن فایل سشن که نباید در مخزن کامیت شود
+          # پاک کردن سشن که نباید پوش شود
           rm -f bot.rp
           
-          # ذخیره فایل‌های دیتابیس (شامل WAL و SHM)
-          git add -f donito_bot.sqlite3* active_games_state.json 2>/dev/null || true
+          # ✅ فقط دیتابیس را ذخیره می‌کنیم (بازی‌ها هم داخلش هستند)
+          git add -f donito_bot.sqlite3* 2>/dev/null || true
           
-          git commit -m "Auto-save DB [skip ci] Job ${{ github.event.inputs.job_id }}" || echo "⚠️ No changes to commit"
-          
-          # ✅ کشیدن تغییرات ریموت برای جلوگیری از خطای Rejected شدن Push
-          git pull --rebase origin main || true
-          git push || true
+          if git diff --staged --quiet; then
+            echo "⚠️ No changes to commit in DB."
+          else
+            git commit -m "Auto-save DB [skip ci] Job ${{ github.event.inputs.job_id }}"
+            git pull --rebase origin main || true
+            git push || echo "❌ PUSH FAILED!"
+          fi
 
       - name: Trigger Next Job (Job 2)
-        if: always() && github.event.inputs.job_id == '1' # ✅ جاب دوم فقط بعد از جاب اول استارت می‌خورد
+        if: always() && github.event.inputs.job_id == '1'
         env:
           PAT_TOKEN: ${{ secrets.PAT_TOKEN }}
         run: |
           echo "⏭ Triggering Job 2..."
-          sleep 10 # تاخیر کوتاه برای ثبت وضعیت جاب فعلی در گیت‌هاب
+          sleep 15 
           curl -L -X POST \
             -H "Accept: application/vnd.github+json" \
             -H "Authorization: Bearer $PAT_TOKEN" \
