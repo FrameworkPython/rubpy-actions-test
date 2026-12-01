@@ -32,8 +32,13 @@ jobs:
 
       - name: Install dependencies
         run: |
+          # ✅ نصب پیش‌نیازهای سیستمی برای OpenCV در محیط بدون گرافیک گیت‌هاب
+          sudo apt-get update
+          sudo apt-get install -y libgl1 libglib2.0-0
+          
           python -m pip install --upgrade pip
-          pip install rubpy uvloop httpx jdatetime
+          # ✅ استفاده از opencv-python-headless و numpy
+          pip install rubpy uvloop httpx jdatetime numpy opencv-python-headless
 
       - name: Restore session
         env:
@@ -57,30 +62,30 @@ jobs:
           exit 0
 
       - name: Save Database and State
-        if: always() # ✅ حتی اگر ربات کرش کرد، گیت عملیات ذخیره را انجام دهد
+        if: always() # ✅ حتی اگر ربات کرش کرد یا تایم‌اوت شد، دیتابیس ذخیره شود
         run: |
           git config --global user.name "github-actions[bot]"
           git config --global user.email "github-actions[bot]@users.noreply.github.com"
           
-          # پاک کردن فایل سشن که نباید کامیت شود
+          # پاک کردن فایل سشن که نباید در مخزن کامیت شود
           rm -f bot.rp
           
-          # ذخیره فایل‌های دیتابیس
+          # ذخیره فایل‌های دیتابیس (شامل WAL و SHM)
           git add -f donito_bot.sqlite3* active_games_state.json 2>/dev/null || true
           
           git commit -m "Auto-save DB [skip ci] Job ${{ github.event.inputs.job_id }}" || echo "⚠️ No changes to commit"
           
-          # ✅ این دو خط اضافه شد تا خطای Rejected رخ ندهد
+          # ✅ کشیدن تغییرات ریموت برای جلوگیری از خطای Rejected شدن Push
           git pull --rebase origin main || true
           git push || true
 
       - name: Trigger Next Job (Job 2)
-        if: always() && github.event.inputs.job_id == '1' # ✅ حتی اگر ذخیره دیتابیس با خطا مواجه شد، جاب دوم ساخته شود
+        if: always() && github.event.inputs.job_id == '1' # ✅ جاب دوم فقط بعد از جاب اول استارت می‌خورد
         env:
           PAT_TOKEN: ${{ secrets.PAT_TOKEN }}
         run: |
           echo "⏭ Triggering Job 2..."
-          sleep 10
+          sleep 10 # تاخیر کوتاه برای ثبت وضعیت جاب فعلی در گیت‌هاب
           curl -L -X POST \
             -H "Accept: application/vnd.github+json" \
             -H "Authorization: Bearer $PAT_TOKEN" \
