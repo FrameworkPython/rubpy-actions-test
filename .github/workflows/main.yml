@@ -1,11 +1,11 @@
-name: Test Bot Chaining
+name: Donito Bot Test Chain
 
 on:
   workflow_dispatch:
     inputs:
       job_id:
-        description: 'Job ID (1 for 2m, 2 for 1m)'
-        required: false
+        description: 'Job ID (1 for 2 mins, 2 for 1 min)'
+        required: true
         default: '1'
 
 permissions:
@@ -13,13 +13,13 @@ permissions:
   actions: write # برای ساخت جاب بعدی
 
 concurrency:
-  group: donito-test
+  group: donito-test-chain
   cancel-in-progress: false
 
 jobs:
   run-bot:
     runs-on: ubuntu-latest
-    timeout-minutes: 10 # سقف زمان برای جلوگیری از گیر کردن
+    timeout-minutes: 10
 
     steps:
       - name: Checkout
@@ -32,6 +32,7 @@ jobs:
 
       - name: Install dependencies
         run: |
+          python -m pip install --upgrade pip
           pip install rubpy uvloop httpx jdatetime
 
       - name: Restore session
@@ -46,13 +47,13 @@ jobs:
         run: |
           set +e
           if [ "$JOB_ID" == "1" ]; then
-            echo "▶️ Starting Job 1 for 2 minutes..."
+            echo "▶️ Job 1: Running bot for 2 minutes..."
             timeout 120 python -c "import main; main.bot.run()"
-          else
-            echo "▶️ Starting Job 2 for 1 minute..."
+          elif [ "$JOB_ID" == "2" ]; then
+            echo "▶️ Job 2: Running bot for 1 minute..."
             timeout 60 python -c "import main; main.bot.run()"
           fi
-          echo "⏹ Job ended."
+          echo "⏹ Job $JOB_ID ended."
           exit 0
 
       - name: Save Database and State
@@ -60,19 +61,20 @@ jobs:
           git config --global user.name "github-actions[bot]"
           git config --global user.email "github-actions[bot]@users.noreply.github.com"
           
-          # ذخیره فایل‌های دیتابیس (شامل فایل‌های WAL)
+          # ذخیره فایل‌های دیتابیس (شامل فایل‌های WAL و SHM)
           git add -f donito_bot.sqlite3* active_games_state.json 2>/dev/null || true
           
           git commit -m "Auto-save DB [skip ci] Job ${{ github.event.inputs.job_id }}" || echo "⚠️ No changes to commit"
           git push
 
-      - name: Trigger Next Job
+      - name: Trigger Next Job (Job 2)
         if: github.event.inputs.job_id == '1'
         env:
           PAT_TOKEN: ${{ secrets.PAT_TOKEN }}
         run: |
           echo "⏭ Triggering Job 2..."
-          sleep 10
+          sleep 10 # ۱۰ ثانیه صبر می‌کنیم تا وضعیت جاب ۱ در گیت‌هاب ثبت شود
+          
           curl -L -X POST \
             -H "Accept: application/vnd.github+json" \
             -H "Authorization: Bearer $PAT_TOKEN" \
