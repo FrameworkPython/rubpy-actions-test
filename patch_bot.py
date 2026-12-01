@@ -2,11 +2,14 @@
 import sys
 from pathlib import Path
 
-PATCH_MARKER = "# PATCHED_FOR_PERSISTENCE_V3_DB"
+PATCH_MARKER = "# PATCHED_FOR_PERSISTENCE_V4"
 
 PERSISTENCE_BLOCK = '''active_games = {}
 
 # === PATCH: Games persistence in SQLite ===
+import os
+DATABASE_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "donito_bot.sqlite3")
+logger.info(f"✅ PATCHED: DATABASE_PATH is now absolute -> {DATABASE_PATH}")
 _STARTUP_DONE = False
 
 
@@ -33,6 +36,7 @@ def _save_games_state_sync():
                 )
         conn.commit()
         conn.close()
+        logger.info(f"💾 Games state saved to DB (active: {sum(len(g) for g in active_games.values())})")
     except Exception as error:
         log_error("save_games_state_db", error)
 
@@ -145,13 +149,16 @@ PATCHES = [
         except Exception: pass
         for match_func, handler in self.routes:''',
      "Patch PhotoRouter.dispatch (startup)"),
-    # ✅ اضافه کردن هندلر خروج امن برای ذخیره دیتابیس
+    # لاگ گذاشتن برای زمان خواندن دیتابیس
+    ('    meta = dict(cur.execute("SELECT key, value FROM meta").fetchall())',
+     '    meta = dict(cur.execute("SELECT key, value FROM meta").fetchall())\n    logger.info(f"📂 DB LOADED from {DATABASE_PATH} | total_games in DB: {meta.get(\'total_games\', \'NOT_FOUND\')}")',
+     "Log DB Load"),
+    # اضافه کردن هندلر خروج
     ("        _DB_THREAD.start()\n",
      """        _DB_THREAD.start()
         import atexit
         def _flush_db_on_exit():
-            try:
-                _save_games_state_sync()
+            try: _save_games_state_sync()
             except Exception: pass
             if _DB_QUEUE is not None:
                 _DB_QUEUE.put(None)
