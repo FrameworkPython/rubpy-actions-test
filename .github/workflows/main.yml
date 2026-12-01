@@ -1,153 +1,81 @@
-name: Run Donito Bot
+name: Test Bot Chaining
 
 on:
-  schedule:
-    # وقت ایران 15:00 = UTC 11:30  → شروع بازه
-    - cron: '30 11 * * *'
-    # وقت ایران 18:00 = UTC 14:30  → بکاپ میانی
-    - cron: '30 14 * * *'
-    # وقت ایران 20:30 = UTC 17:00  → ادامه تا پایان بازه
-    - cron: '0 17 * * *'
   workflow_dispatch:
-
-concurrency:
-  group: donito-bot
-  cancel-in-progress: false
+    inputs:
+      job_id:
+        description: 'Job ID (1 for 2m, 2 for 1m)'
+        required: false
+        default: '1'
 
 permissions:
   contents: write
+  actions: write # برای ساخت جاب بعدی
+
+concurrency:
+  group: donito-test
+  cancel-in-progress: false
 
 jobs:
   run-bot:
     runs-on: ubuntu-latest
-    timeout-minutes: 350
+    timeout-minutes: 10 # سقف زمان برای جلوگیری از گیر کردن
 
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-        with:
-          persist-credentials: true
 
       - name: Setup Python
         uses: actions/setup-python@v5
         with:
-          python-version: '3.11'   # ⚠️ هماهنگ با نسخه کامپایل
+          python-version: '3.11'
 
       - name: Install dependencies
         run: |
-          sudo apt-get update
-          sudo apt-get install -y libsqlite3-dev sqlite3 build-essential python3-dev
-          python -m pip install --upgrade pip
-          pip install rubpy uvloop httpx jdatetime cython
-
-      - name: Check active window
-        id: window
-        run: |
-          NOW=$(date -u +%s)
-          START=$(date -u -d "today 11:30" +%s)
-          END=$(date -u -d "today 21:30" +%s)
-          if [ "$NOW" -lt "$START" ] || [ "$NOW" -ge "$END" ]; then
-            echo "🕒 Outside active window (UTC now=$(date -u))"
-            echo "skip=true" >> $GITHUB_OUTPUT
-            exit 0
-          fi
-          REMAINING=$((END - NOW))
-          # سقف ۵ ساعت ۲۵ دقیقه برای جا شدن در job timeout
-          if [ "$REMAINING" -gt 19500 ]; then REMAINING=19500; fi
-          echo "⏱ Remaining: $REMAINING sec"
-          echo "skip=false" >> $GITHUB_OUTPUT
-          echo "remaining=$REMAINING" >> $GITHUB_OUTPUT
-
-      - name: Patch persistence (if needed)
-        if: steps.window.outputs.skip != 'true'
-        run: |
-          SRC=""
-          for f in main.pyx main.py "main(Copy).py"; do
-            if [ -f "$f" ]; then SRC="$f"; break; fi
-          done
-          if [ -z "$SRC" ]; then
-            echo "❌ No source found"; exit 1
-          fi
-          if grep -q "PATCHED_FOR_PERSISTENCE_V1" "$SRC"; then
-            echo "✅ Source already patched"
-          else
-            echo "🔧 Patching $SRC..."
-            python patch_bot.py
-            echo "🔨 Force recompile"
-            rm -f main*.so
-            echo "NEWLY_PATCHED=true" >> $GITHUB_ENV
-          fi
-
-      - name: Compile if needed
-        if: steps.window.outputs.skip != 'true'
-        run: |
-          if ls main*.so >/dev/null 2>&1; then
-            echo "✅ Using existing .so"
-          elif [ -f "main.pyx" ]; then
-            echo "⚙️ cythonize main.pyx"
-            cythonize -i main.pyx
-          elif [ -f "main.py" ]; then
-            echo "⚙️ cythonize main.py"
-            cp main.py main.pyx
-            cythonize -i main.pyx
-          fi
-
-      - name: Commit patched source and .so
-        if: env.NEWLY_PATCHED == 'true'
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add -f main.pyx main.py main*.so 2>/dev/null || true
-          git commit -m "🤖 Auto-patch: persistence + .so [skip ci]" || echo "No changes"
-          git push || echo "Push failed"
+          pip install rubpy uvloop httpx jdatetime
 
       - name: Restore session
-        if: steps.window.outputs.skip != 'true'
         env:
           SESSION_BASE64: ${{ secrets.RUBPY_SESSION }}
         run: |
           echo "$SESSION_BASE64" | base64 --decode > bot.rp
-          ls -la bot.rp
 
-      - name: Run bot
-        if: steps.window.outputs.skip != 'true'
+      - name: Run Bot
         env:
-          RUBPY_SESSION: ${{ secrets.RUBPY_SESSION }}
-          REMAINING: ${{ steps.window.outputs.remaining }}
+          JOB_ID: ${{ github.event.inputs.job_id }}
         run: |
           set +e
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-
-          # State files list
-          STATE_FILES=(donito_bot.sqlite3 donito_bot.sqlite3-wal active_games_state.json)
-
-          save_state() {
-            local msg="$1"
-            git add -f "${STATE_FILES[@]}" 2>/dev/null
-            git commit -m "$msg [skip ci]" 2>/dev/null
-            git push 2>/dev/null
-          }
-
-          # بکاپ دورهای هر ۱۰ دقیقه
-          (
-            while true; do
-              sleep 600
-              save_state "Auto-save state"
-            done
-          ) &
-          SAVER_PID=$!
-
-          cleanup() {
-            kill $SAVER_PID 2>/dev/null
-            save_state "Final state save"
-          }
-          trap cleanup EXIT TERM INT
-
-          # اجرای ربات با تایماوت کنترل‌شده
-          if ls main*.so >/dev/null 2>&1; then
-            timeout "$REMAINING" python -c "import main; main.bot.run()"
+          if [ "$JOB_ID" == "1" ]; then
+            echo "▶️ Starting Job 1 for 2 minutes..."
+            timeout 120 python -c "import main; main.bot.run()"
           else
-            timeout "$REMAINING" python main.py
+            echo "▶️ Starting Job 2 for 1 minute..."
+            timeout 60 python -c "import main; main.bot.run()"
           fi
+          echo "⏹ Job ended."
           exit 0
+
+      - name: Save Database and State
+        run: |
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "github-actions[bot]@users.noreply.github.com"
+          
+          # ذخیره فایل‌های دیتابیس (شامل فایل‌های WAL)
+          git add -f donito_bot.sqlite3* active_games_state.json 2>/dev/null || true
+          
+          git commit -m "Auto-save DB [skip ci] Job ${{ github.event.inputs.job_id }}" || echo "⚠️ No changes to commit"
+          git push
+
+      - name: Trigger Next Job
+        if: github.event.inputs.job_id == '1'
+        env:
+          PAT_TOKEN: ${{ secrets.PAT_TOKEN }}
+        run: |
+          echo "⏭ Triggering Job 2..."
+          sleep 10
+          curl -L -X POST \
+            -H "Accept: application/vnd.github+json" \
+            -H "Authorization: Bearer $PAT_TOKEN" \
+            -H "X-GitHub-Api-Version: 2022-11-28" \
+            https://api.github.com/repos/${{ github.repository }}/actions/workflows/main.yml/dispatches \
+            -d '{"ref":"main", "inputs": {"job_id": "2"}}'
