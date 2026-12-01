@@ -1,0 +1,13 @@
+# Session file (Never commit this!)
+bot.rp
+
+# Old JSON state files
+active_games_state.json
+
+# Python cache
+__pycache__/
+*.pyc
+*.pyo
+
+# Cython build files
+build/
