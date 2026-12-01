@@ -39,11 +39,12 @@ jobs:
 
       - name: Patch & Compile
         run: |
+          # پچ کردن سورس کد
           python patch_bot.py
           
           echo "NEWLY_COMPILED=false" >> $GITHUB_ENV
           
-          # ✅ چک میکنیم اگر فایل so وجود دارد، کامپایل نکن
+          # چک میکنیم اگر فایل so وجود دارد، کامپایل نکن
           if ls main*.so >/dev/null 2>&1; then
             echo "✅ Compiled .so file found. Skipping compilation."
           else
@@ -78,13 +79,13 @@ jobs:
           JOB_ID: ${{ github.event.inputs.job_id }}
         run: |
           set +e
+          # استفاده از SIGINT برای خروج تمیز
           if [ "$JOB_ID" == "1" ]; then
             echo "▶️ Job 1: Running bot for 2 minutes..."
-            # ✅ استفاده از SIGINT به جای SIGTERM تا ربات فرصت ذخیره دیتابیس را داشته باشد
-            timeout --signal=SIGINT 120 python -c "import main; main.bot.run()"
+            timeout --signal=SIGINT -k 10s 120 python -c "import main; main.bot.run()"
           elif [ "$JOB_ID" == "2" ]; then
             echo "▶️ Job 2: Running bot for 1 minute..."
-            timeout --signal=SIGINT 60 python -c "import main; main.bot.run()"
+            timeout --signal=SIGINT -k 10s 60 python -c "import main; main.bot.run()"
           fi
           echo "⏹ Job $JOB_ID ended."
           exit 0
@@ -96,8 +97,12 @@ jobs:
           git config --global user.email "github-actions[bot]@users.noreply.github.com"
           rm -f bot.rp
           
+          echo "🔍 Checking database files before push:"
+          ls -la donito_bot.sqlite3* || echo "❌ DB FILE NOT FOUND!"
+          
           git add -f donito_bot.sqlite3* 2>/dev/null || true
           
+          # چک میکنیم آیا فایلی برای کامیت هست
           if git diff --staged --quiet; then
             echo "⚠️ No changes to commit in DB."
           else
