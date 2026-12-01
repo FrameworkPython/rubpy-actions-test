@@ -2,7 +2,7 @@
 import sys
 from pathlib import Path
 
-PATCH_MARKER = "# PATCHED_FOR_PERSISTENCE_V2_DB"
+PATCH_MARKER = "# PATCHED_FOR_PERSISTENCE_V3_DB"
 
 PERSISTENCE_BLOCK = '''active_games = {}
 
@@ -145,10 +145,25 @@ PATCHES = [
         except Exception: pass
         for match_func, handler in self.routes:''',
      "Patch PhotoRouter.dispatch (startup)"),
+    # ✅ اضافه کردن هندلر خروج امن برای ذخیره دیتابیس
+    ("        _DB_THREAD.start()\n",
+     """        _DB_THREAD.start()
+        import atexit
+        def _flush_db_on_exit():
+            try:
+                _save_games_state_sync()
+            except Exception: pass
+            if _DB_QUEUE is not None:
+                _DB_QUEUE.put(None)
+                try: _DB_THREAD.join(timeout=5.0)
+                except Exception: pass
+        atexit.register(_flush_db_on_exit)
+""",
+     "Add DB queue flush on exit")
 ]
 
 def main():
-    src = next((Path(n) for n in ("main.pyx", "main.py", "main(Copy).py") if Path(n).exists()), None)
+    src = next((Path(n) for n in ("main.pyx", "main.py") if Path(n).exists()), None)
     if not src:
         print("❌ No source file found.")
         sys.exit(1)
