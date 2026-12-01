@@ -2,44 +2,39 @@
 import sys
 from pathlib import Path
 
-PATCH_MARKER = "# PATCHED_FOR_PERSISTENCE_V1"
+PATCH_MARKER = "# PATCHED_FOR_PERSISTENCE_V2_DB"
 
 PERSISTENCE_BLOCK = '''active_games = {}
 
-# === PATCH: Games persistence across job restarts ===
-GAMES_STATE_FILE = "active_games_state.json"
+# === PATCH: Games persistence in SQLite ===
 _STARTUP_DONE = False
 
 
 def _serialize_game(game):
-    return {
-        "id": game.id,
-        "start_msg_id": game.start_msg_id,
-        "scenario_caption": game.scenario_caption,
-        "builder": game.builder,
-        "creator_guid": game.creator_guid,
-        "should_forward": bool(game.should_forward),
-        "start_time": game.start_time,
-        "forwarded_msg_id": game.forwarded_msg_id,
-        "timeout_warned": bool(game.timeout_warned),
-        "closing": bool(game.closing),
-        "started_at_ts": float(getattr(game, "started_at_ts", 0) or 0),
-    }
+    return (
+        game.id, game.start_msg_id, game.scenario_caption, game.builder,
+        game.creator_guid, int(game.should_forward), game.start_time,
+        float(getattr(game, "started_at_ts", 0) or 0), game.forwarded_msg_id,
+        int(game.timeout_warned), int(game.closing)
+    )
 
 
 def _save_games_state_sync():
+    import sqlite3
     try:
-        state = {}
+        conn = sqlite3.connect(DATABASE_PATH, timeout=10)
+        cur = conn.cursor()
+        cur.execute("DELETE FROM active_games_state")
         for chat_id, games in active_games.items():
-            if not games:
-                continue
-            state[chat_id] = {gid: _serialize_game(g) for gid, g in games.items()}
-        tmp = GAMES_STATE_FILE + ".tmp"
-        with open(tmp, "w", encoding="utf-8") as f:
-            json.dump(state, f, ensure_ascii=False, separators=(",", ":"))
-        os.replace(tmp, GAMES_STATE_FILE)
+            for gid, game in games.items():
+                cur.execute(
+                    "INSERT INTO active_games_state VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    (chat_id, *_serialize_game(game))
+                )
+        conn.commit()
+        conn.close()
     except Exception as error:
-        log_error("save_games_state", error)
+        log_error("save_games_state_db", error)
 
 
 async def _persistence_saver_loop():
@@ -61,16 +56,21 @@ async def _ensure_startup_once():
 
 
 def _restore_games_state():
-    if not os.path.exists(GAMES_STATE_FILE):
-        return
+    import sqlite3
     try:
-        with open(GAMES_STATE_FILE, "r", encoding="utf-8") as f:
-            state = json.load(f)
+        conn = sqlite3.connect(DATABASE_PATH, timeout=10)
+        cur = conn.cursor()
+        cur.execute("""CREATE TABLE IF NOT EXISTS active_games_state (
+            chat_id TEXT, game_id TEXT, start_msg_id TEXT, scenario_caption TEXT,
+            builder TEXT, creator_guid TEXT, should_forward INTEGER, start_time TEXT,
+            started_at_ts REAL, forwarded_msg_id TEXT, timeout_warned INTEGER, closing INTEGER,
+            PRIMARY KEY (chat_id, game_id))""")
+        rows = cur.execute("SELECT * FROM active_games_state").fetchall()
+        conn.close()
     except Exception as error:
-        log_error("restore_games_state_read", error)
+        log_error("restore_games_state_db_read", error)
         return
-    if not isinstance(state, dict):
-        return
+
     now = time.time()
     try:
         loop = asyncio.get_running_loop()
@@ -78,168 +78,84 @@ def _restore_games_state():
         loop = None
     restored = 0
     expired = 0
-    for chat_id, games_dict in state.items():
-        if not isinstance(chat_id, str) or not chat_id.startswith("g"):
-            continue
-        if not isinstance(games_dict, dict):
-            continue
-        for gid, data in games_dict.items():
-            if not isinstance(data, dict):
+
+    for row in rows:
+        try:
+            (chat_id, gid, start_msg_id, scenario_caption, builder, creator_guid,
+             should_forward, start_time, started_at_ts, forwarded_msg_id,
+             timeout_warned, closing) = row
+
+            if started_at_ts <= 0:
+                started_at_ts = now
+            elapsed = max(0.0, now - started_at_ts)
+            
+            game = Game(
+                id=gid, start_msg_id=start_msg_id, scenario_caption=scenario_caption,
+                builder=builder, creator_guid=creator_guid, should_forward=bool(should_forward),
+                start_time=start_time, start_mono=time.monotonic() - elapsed,
+            )
+            game.forwarded_msg_id = forwarded_msg_id
+            game.timeout_warned = bool(timeout_warned)
+            game.closing = bool(closing)
+            game.started_at_ts = started_at_ts
+
+            if elapsed >= AUTO_CLOSE_AFTER_HOURS * 3600:
+                expired += 1
                 continue
-            try:
-                started_at_ts = float(data.get("started_at_ts", 0) or 0)
-                if started_at_ts <= 0:
-                    started_at_ts = now
-                elapsed = max(0.0, now - started_at_ts)
-                start_time = data.get("start_time") or get_shamsi_now()
-                game = Game(
-                    id=data.get("id", gid),
-                    start_msg_id=data.get("start_msg_id"),
-                    scenario_caption=data.get("scenario_caption", ""),
-                    builder=data.get("builder", ""),
-                    creator_guid=data.get("creator_guid", ""),
-                    should_forward=bool(data.get("should_forward")),
-                    start_time=start_time,
-                    start_mono=time.monotonic() - elapsed,
-                )
-                game.forwarded_msg_id = data.get("forwarded_msg_id")
-                game.timeout_warned = bool(data.get("timeout_warned"))
-                game.closing = bool(data.get("closing"))
-                game.started_at_ts = started_at_ts
-                if elapsed >= AUTO_CLOSE_AFTER_HOURS * 3600:
-                    expired += 1
-                    continue
-                if loop is not None:
-                    if not game.timeout_warned and elapsed < WARNING_AFTER_HOURS * 3600:
-                        remaining = WARNING_AFTER_HOURS * 3600 - elapsed
-                        game.warn_handle = loop.call_later(remaining, _game_warning, chat_id, game.id)
-                    remaining_close = AUTO_CLOSE_AFTER_HOURS * 3600 - elapsed
-                    if remaining_close > 0:
-                        game.close_handle = loop.call_later(remaining_close, _game_close, chat_id, game.id)
-                active_games.setdefault(chat_id, {})[game.id] = game
-                if game.start_msg_id is not None:
-                    start_message_index[(chat_id, game.start_msg_id)] = game.id
-                restored += 1
-            except Exception as error:
-                log_error("restore_one_game", error)
-    logger.info("Games persistence: restored=%d expired_skipped=%d", restored, expired)
+
+            if loop is not None:
+                if not game.timeout_warned and elapsed < WARNING_AFTER_HOURS * 3600:
+                    remaining = WARNING_AFTER_HOURS * 3600 - elapsed
+                    game.warn_handle = loop.call_later(remaining, _game_warning, chat_id, game.id)
+                remaining_close = AUTO_CLOSE_AFTER_HOURS * 3600 - elapsed
+                if remaining_close > 0:
+                    game.close_handle = loop.call_later(remaining_close, _game_close, chat_id, game.id)
+
+            active_games.setdefault(chat_id, {})[game.id] = game
+            if game.start_msg_id is not None:
+                start_message_index[(chat_id, game.start_msg_id)] = game.id
+            restored += 1
+        except Exception as error:
+            log_error("restore_one_game_db", error)
+            
+    logger.info("Games DB persistence: restored=%d expired_skipped=%d", restored, expired)
 # === END PATCH ===
 '''
 
 PATCHES = [
-    ("import threading\n",
-     "import threading\nimport time\n",
-     "Add time import"),
-
-    ("active_games = {}\n",
-     PERSISTENCE_BLOCK,
-     "Add games persistence code"),
-
+    ("import threading\n", "import threading\nimport time\n", "Add time import"),
+    ("active_games = {}\n", PERSISTENCE_BLOCK, "Add DB games persistence code"),
     ('        "timeout_warned", "closing", "warn_handle", "close_handle",\n    )',
      '        "timeout_warned", "closing", "warn_handle", "close_handle",\n        "started_at_ts",\n    )',
-     "Add started_at_ts slot to Game"),
-
+     "Add started_at_ts slot"),
     ("        self.warn_handle = None\n        self.close_handle = None",
      "        self.warn_handle = None\n        self.close_handle = None\n        self.started_at_ts = time.time()",
-     "Init started_at_ts in Game.__init__"),
-
+     "Init started_at_ts"),
     ('''    async def dispatch(self, update, normalized, is_admin, is_main_admin):
-        if is_main_admin:
-            for match_func, handler in self.routes_main:
-                match = match_func(normalized)
-                if match:
-                    await handler(update, match)
-                    return True
-        if is_admin:
-            for match_func, handler in self.routes_admin:
-                match = match_func(normalized)
-                if match:
-                    await handler(update, match)
-                    return True
-        for match_func, handler in self.routes_all:
-            match = match_func(normalized)
-            if match:
-                await handler(update, match)
-                return True
-        return False''',
+        if is_main_admin:''',
      '''    async def dispatch(self, update, normalized, is_admin, is_main_admin):
-        try:
-            await _ensure_startup_once()
-        except Exception as error:
-            log_error("ensure_startup", error)
-        try:
-            if is_main_admin:
-                for match_func, handler in self.routes_main:
-                    match = match_func(normalized)
-                    if match:
-                        await handler(update, match)
-                        return True
-            if is_admin:
-                for match_func, handler in self.routes_admin:
-                    match = match_func(normalized)
-                    if match:
-                        await handler(update, match)
-                        return True
-            for match_func, handler in self.routes_all:
-                match = match_func(normalized)
-                if match:
-                    await handler(update, match)
-                    return True
-            return False
-        finally:
-            try:
-                _save_games_state_sync()
-            except Exception:
-                pass''',
-     "Patch CommandRouter.dispatch"),
-
+        try: await _ensure_startup_once()
+        except Exception: pass
+        if is_main_admin:''',
+     "Patch CommandRouter.dispatch (startup)"),
     ('''    async def dispatch(self, update, normalized):
-        for match_func, handler in self.routes:
-            match = match_func(normalized)
-            if match:
-                await handler(update, match)
-                return True
-        return False''',
+        for match_func, handler in self.routes:''',
      '''    async def dispatch(self, update, normalized):
-        try:
-            await _ensure_startup_once()
-        except Exception as error:
-            log_error("ensure_startup", error)
-        try:
-            for match_func, handler in self.routes:
-                match = match_func(normalized)
-                if match:
-                    await handler(update, match)
-                    return True
-            return False
-        finally:
-            try:
-                _save_games_state_sync()
-            except Exception:
-                pass''',
-     "Patch PhotoRouter.dispatch"),
+        try: await _ensure_startup_once()
+        except Exception: pass
+        for match_func, handler in self.routes:''',
+     "Patch PhotoRouter.dispatch (startup)"),
 ]
 
-
-def find_source():
-    for name in ("main.pyx", "main.py", "main(Copy).py"):
-        p = Path(name)
-        if p.exists():
-            return p
-    return None
-
-
 def main():
-    src = find_source()
-    if src is None:
-        print("❌ No source file found (main.pyx / main.py / main(Copy).py)")
+    src = next((Path(n) for n in ("main.pyx", "main.py", "main(Copy).py") if Path(n).exists()), None)
+    if not src:
+        print("❌ No source file found.")
         sys.exit(1)
 
-    print(f"📄 Source: {src}")
     content = src.read_text(encoding="utf-8")
-
     if PATCH_MARKER in content:
-        print("✅ Already patched. Nothing to do.")
+        print("✅ Already patched for DB persistence. Nothing to do.")
         return
 
     content = PATCH_MARKER + "\n" + content
@@ -254,7 +170,6 @@ def main():
 
     src.write_text(content, encoding="utf-8")
     print(f"\n🎉 Patched {applied} section(s) into {src}")
-
 
 if __name__ == "__main__":
     main()
