@@ -10,7 +10,7 @@ on:
 
 permissions:
   contents: write
-  actions: write # برای ساخت جاب بعدی
+  actions: write
 
 concurrency:
   group: donito-test-chain
@@ -57,24 +57,30 @@ jobs:
           exit 0
 
       - name: Save Database and State
+        if: always() # ✅ حتی اگر ربات کرش کرد، گیت عملیات ذخیره را انجام دهد
         run: |
           git config --global user.name "github-actions[bot]"
           git config --global user.email "github-actions[bot]@users.noreply.github.com"
           
-          # ذخیره فایل‌های دیتابیس (شامل فایل‌های WAL و SHM)
+          # پاک کردن فایل سشن که نباید کامیت شود
+          rm -f bot.rp
+          
+          # ذخیره فایل‌های دیتابیس
           git add -f donito_bot.sqlite3* active_games_state.json 2>/dev/null || true
           
           git commit -m "Auto-save DB [skip ci] Job ${{ github.event.inputs.job_id }}" || echo "⚠️ No changes to commit"
-          git push
+          
+          # ✅ این دو خط اضافه شد تا خطای Rejected رخ ندهد
+          git pull --rebase origin main || true
+          git push || true
 
       - name: Trigger Next Job (Job 2)
-        if: github.event.inputs.job_id == '1'
+        if: always() && github.event.inputs.job_id == '1' # ✅ حتی اگر ذخیره دیتابیس با خطا مواجه شد، جاب دوم ساخته شود
         env:
           PAT_TOKEN: ${{ secrets.PAT_TOKEN }}
         run: |
           echo "⏭ Triggering Job 2..."
-          sleep 10 # ۱۰ ثانیه صبر می‌کنیم تا وضعیت جاب ۱ در گیت‌هاب ثبت شود
-          
+          sleep 10
           curl -L -X POST \
             -H "Accept: application/vnd.github+json" \
             -H "Authorization: Bearer $PAT_TOKEN" \
