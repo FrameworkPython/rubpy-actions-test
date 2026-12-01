@@ -8,3 +8,4 @@ mutagen
 pillow 
 uvloop
 httpx
+numpy
