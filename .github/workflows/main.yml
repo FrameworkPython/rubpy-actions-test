@@ -1,29 +1,47 @@
-name: Donito Bot Test Chain
+name: Donito Bot
 
 on:
   workflow_dispatch:
     inputs:
-      job_id:
-        description: 'Job ID (1 for 2 mins, 2 for 1 min)'
-        required: true
-        default: '1'
-
-permissions:
-  contents: write
-  actions: write
+      run_minutes:
+        description: 'مدت اجرای ربات (دقیقه) — برای تست ۵ بذار'
+        required: false
+        default: '345'
+      job_timeout:
+        description: 'حداکثر زمان job (دقیقه)'
+        required: false
+        default: '350'
+  schedule:
+    - cron: '0 */5 * * *'
 
 concurrency:
-  group: donito-test-chain
+  group: donito-bot
   cancel-in-progress: false
 
 jobs:
-  run-bot:
+  run:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: ${{ fromJSON(github.event.inputs.job_timeout || '350') }}
+    permissions:
+      contents: write
+      actions: write
 
     steps:
-      - name: Checkout
+      - name: Checkout code
         uses: actions/checkout@v4
+
+      - name: Restore database from state branch
+        run: |
+          mkdir -p data
+          if git ls-remote --exit-code --heads origin state >/dev/null 2>&1; then
+            git fetch origin state --depth=1 || true
+            git show origin/state:donito_bot.sqlite3 > data/donito_bot.sqlite3 2>/dev/null || true
+            if [ -f data/donito_bot.sqlite3 ] && [ ! -s data/donito_bot.sqlite3 ]; then
+              echo "Database file is empty — will create a fresh one"
+              rm -f data/donito_bot.sqlite3
+            fi
+          fi
+          ls -lah data/ || true
 
       - name: Setup Python
         uses: actions/setup-python@v5
@@ -32,95 +50,125 @@ jobs:
 
       - name: Install dependencies
         run: |
-          sudo apt-get update
-          sudo apt-get install -y libgl1 libglib2.0-0 sqlite3 libsqlite3-dev build-essential python3-dev
-          python -m pip install --upgrade pip
-          pip install rubpy uvloop httpx jdatetime numpy opencv-python-headless cython
-
-      - name: Patch & Compile
-        run: |
-          # پچ کردن سورس کد
-          python patch_bot.py
-          
-          echo "NEWLY_COMPILED=false" >> $GITHUB_ENV
-          
-          # چک میکنیم اگر فایل so وجود دارد، کامپایل نکن
-          if ls main*.so >/dev/null 2>&1; then
-            echo "✅ Compiled .so file found. Skipping compilation."
-          else
-            echo "⚙️ No .so found. Compiling with Cython..."
-            if [ -f "main.pyx" ]; then
-              cythonize -i main.pyx
-            elif [ -f "main.py" ]; then
-              cp main.py main.pyx
-              cythonize -i main.pyx
-            fi
-            echo "NEWLY_COMPILED=true" >> $GITHUB_ENV
+          pip install --quiet --upgrade pip
+          if [ -f requirements.txt ]; then
+            pip install --quiet -r requirements.txt
           fi
+          pip install --quiet cython
 
-      - name: Commit Newly Compiled .so
-        if: env.NEWLY_COMPILED == 'true'
-        run: |
-          git config --global user.name "github-actions[bot]"
-          git config --global user.email "github-actions[bot]@users.noreply.github.com"
-          git add -f main*.so
-          git commit -m "Auto-compile: add main.so [skip ci]" || echo "No changes"
-          git pull --rebase origin main || true
-          git push || true
-
-      - name: Restore session
-        env:
-          SESSION_BASE64: ${{ secrets.RUBPY_SESSION }}
-        run: |
-          echo "$SESSION_BASE64" | base64 --decode > bot.rp
-
-      - name: Run Bot
-        env:
-          JOB_ID: ${{ github.event.inputs.job_id }}
-        run: |
-          set +e
-          # استفاده از SIGINT برای خروج تمیز
-          if [ "$JOB_ID" == "1" ]; then
-            echo "▶️ Job 1: Running bot for 2 minutes..."
-            timeout --signal=SIGINT -k 10s 120 python -c "import main; main.bot.run()"
-          elif [ "$JOB_ID" == "2" ]; then
-            echo "▶️ Job 2: Running bot for 1 minute..."
-            timeout --signal=SIGINT -k 10s 60 python -c "import main; main.bot.run()"
-          fi
-          echo "⏹ Job $JOB_ID ended."
-          exit 0
-
-      - name: Save Database to Repo
-        if: always()
-        run: |
-          git config --global user.name "github-actions[bot]"
-          git config --global user.email "github-actions[bot]@users.noreply.github.com"
-          rm -f bot.rp
-          
-          echo "🔍 Checking database files before push:"
-          ls -la donito_bot.sqlite3* || echo "❌ DB FILE NOT FOUND!"
-          
-          git add -f donito_bot.sqlite3* 2>/dev/null || true
-          
-          # چک میکنیم آیا فایلی برای کامیت هست
-          if git diff --staged --quiet; then
-            echo "⚠️ No changes to commit in DB."
-          else
-            git commit -m "Auto-save DB [skip ci] Job ${{ github.event.inputs.job_id }}"
-            git pull --rebase origin main || true
-            git push || echo "❌ PUSH FAILED!"
-          fi
-
-      - name: Trigger Next Job (Job 2)
-        if: always() && github.event.inputs.job_id == '1'
+      - name: Ensure executable
         env:
           PAT_TOKEN: ${{ secrets.PAT_TOKEN }}
         run: |
-          echo "⏭ Triggering Job 2..."
-          sleep 15 
-          curl -L -X POST \
-            -H "Accept: application/vnd.github+json" \
-            -H "Authorization: Bearer $PAT_TOKEN" \
-            -H "X-GitHub-Api-Version: 2022-11-28" \
-            https://api.github.com/repos/${{ github.repository }}/actions/workflows/main.yml/dispatches \
-            -d '{"ref":"main", "inputs": {"job_id": "2"}}'
+          set -e
+
+          if [ -f main.py ]; then
+            echo "⚠️ main.py exists — removing so that .so can take over"
+            rm -f main.py
+          fi
+
+          SO_FILE=$(ls main*.so 2>/dev/null | head -1 || true)
+          if [ -n "$SO_FILE" ]; then
+            echo "✅ Found compiled file: $SO_FILE"
+            exit 0
+          fi
+
+          echo "🔍 No .so file found. Looking for main.pyx..."
+          if [ ! -f main.pyx ]; then
+            echo "❌ Neither main*.so nor main.pyx exists. Cannot continue."
+            exit 1
+          fi
+
+          echo "🔨 Compiling main.pyx with Cython..."
+          cythonize -i main.pyx
+          SO_FILE=$(ls main*.so 2>/dev/null | head -1 || true)
+          if [ -z "$SO_FILE" ]; then
+            echo "❌ Compilation produced no .so file."
+            exit 1
+          fi
+          echo "✅ Compiled: $SO_FILE"
+
+          git config user.name  "donito-bot"
+          git config user.email "bot@users.noreply.github.com"
+          git add -f "$SO_FILE"
+          git rm --cached main.pyx 2>/dev/null || true
+          rm -f main.pyx main.c
+          git commit -m "compile: main.pyx → $SO_FILE ($(date -u +%FT%TZ))" || true
+          git remote set-url origin https://x-access-token:${PAT_TOKEN}@github.com/${{ github.repository }}.git
+          git pull --rebase origin ${{ github.ref_name }} || true
+          git push origin HEAD:${{ github.ref_name }}
+
+      - name: Prepare session
+        env:
+          RUBPY_SESSION: ${{ secrets.RUBPY_SESSION }}
+        run: |
+          echo "$RUBPY_SESSION" | base64 -d > bot.session 2>/dev/null || echo "$RUBPY_SESSION" > bot.session
+          ls -lah bot.session
+
+      - name: Run bot
+        env:
+          RUBPY_SESSION: ${{ secrets.RUBPY_SESSION }}
+          SHUTDOWN_AFTER_MINUTES: ${{ github.event.inputs.run_minutes || '345' }}
+        run: |
+          SO_FILE=$(ls main*.so 2>/dev/null | head -1 || true)
+          if [ -z "$SO_FILE" ]; then
+            echo "❌ No .so file to run."
+            exit 1
+          fi
+          MODULE_NAME=$(basename "$SO_FILE" | sed 's/\.cpython.*\.so$//;s/\.so$//')
+          echo "🚀 Running module: $MODULE_NAME"
+          python -c "import $MODULE_NAME; $MODULE_NAME.main()"
+        continue-on-error: true
+
+      - name: Checkpoint database
+        if: always()
+        run: |
+          if [ -f data/donito_bot.sqlite3 ]; then
+            python - <<'PY'
+          import sqlite3
+          try:
+              c = sqlite3.connect("data/donito_bot.sqlite3")
+              c.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+              c.commit()
+              c.close()
+              print("checkpoint ok")
+          except Exception as e:
+              print("checkpoint failed:", e)
+          PY
+          fi
+
+      - name: Persist database to state branch
+        if: always()
+        env:
+          PAT_TOKEN: ${{ secrets.PAT_TOKEN }}
+        run: |
+          if [ ! -f data/donito_bot.sqlite3 ]; then
+            echo "no db file, skipping"
+            exit 0
+          fi
+
+          git config user.name  "donito-bot"
+          git config user.email "bot@users.noreply.github.com"
+
+          git fetch origin state --depth=1 2>/dev/null || true
+          if git ls-remote --exit-code --heads origin state >/dev/null 2>&1; then
+            git checkout -B state origin/state
+          else
+            git checkout -B state
+          fi
+
+          if [ -f donito_bot.sqlite3 ]; then
+            cp donito_bot.sqlite3 donito_bot.backup.sqlite3
+            echo "previous db backed up"
+          fi
+
+          cp data/donito_bot.sqlite3 donito_bot.sqlite3
+
+          git add -f donito_bot.sqlite3
+          if [ -f donito_bot.backup.sqlite3 ]; then
+            git add -f donito_bot.backup.sqlite3
+          fi
+
+          git commit -m "state $(date -u +%FT%TZ)" || true
+          git remote set-url origin https://x-access-token:${PAT_TOKEN}@github.com/${{ github.repository }}.git
+          git push origin state --force
