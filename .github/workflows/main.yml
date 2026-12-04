@@ -14,7 +14,7 @@ on:
         default: '310'
 
   schedule:
-    - cron: '30 11 * * *'
+  - cron: '50 21 * * *'
 
 concurrency:
   group: donito-bot
