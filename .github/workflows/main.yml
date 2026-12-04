@@ -6,13 +6,17 @@ on:
       run_minutes:
         description: 'مدت اجرای ربات (دقیقه)'
         required: false
-        default: '345'
+        default: '290'
       job_timeout:
         description: 'حداکثر زمان job (دقیقه)'
         required: false
-        default: '350'
-  # schedule:
-  #   - cron: '0 */5 * * *'
+        default: '310'
+      chain_remaining:
+        description: 'چند جاب دیگه بعد از این trigger بشه (0 = توقف)'
+        required: false
+        default: '3'
+  schedule:
+    - cron: '30 11 * * *'  # ساعت ۳ ظهر ایران (11:30 UTC)
 
 concurrency:
   group: donito-bot
@@ -21,7 +25,7 @@ concurrency:
 jobs:
   run:
     runs-on: ubuntu-latest
-    timeout-minutes: ${{ fromJSON(github.event.inputs.job_timeout || '350') }}
+    timeout-minutes: ${{ fromJSON(github.event.inputs.job_timeout || '310') }}
     permissions:
       contents: write
       actions: write
@@ -61,11 +65,7 @@ jobs:
         run: |
           set -e
           echo "📥 Preparing session file..."
-
-          # حذف فایل‌های قبلی برای اطمینان
           rm -f bot.rp bot.session
-
-          # چک: base64 هست یا رشته خام؟
           if [[ "$RUBPY_SESSION" =~ ^[A-Za-z0-9+/=[:space:]]+$ ]] && [ ${#RUBPY_SESSION} -gt 100 ]; then
             echo "🔓 Decoding from base64..."
             echo "$RUBPY_SESSION" | tr -d '\n\r ' | base64 -d > bot.rp
@@ -73,40 +73,23 @@ jobs:
             echo "📝 Writing as raw string..."
             printf "%s" "$RUBPY_SESSION" > bot.rp
           fi
-
-          # بررسی صحت
           SIZE=$(wc -c < bot.rp)
           echo "📦 Session file size: $SIZE bytes"
-
           if [ "$SIZE" -lt 100 ]; then
-            echo "❌ Session file is too small (likely invalid or empty secret)"
-            echo "First 200 chars of secret (for debug):"
-            echo "$RUBPY_SESSION" | head -c 200
+            echo "❌ Session file too small"
             exit 1
           fi
-
-          echo "✅ Session file ready:"
           ls -lah bot.rp
-          file bot.rp
 
       - name: Ensure executable
         env:
           PAT_TOKEN: ${{ secrets.PAT_TOKEN }}
         run: |
           set -e
+          if [ -f main.py ]; then rm -f main.py; fi
 
-          if [ -f main.py ]; then
-            echo "⚠️ main.py exists — removing"
-            rm -f main.py
-          fi
-
-          find_module_name() {
-            basename "$1" | sed 's/\.cpython.*\.so$//;s/\.so$//'
-          }
-
-          check_module_has_main() {
-            python -c "import $1; assert hasattr($1, 'main')" 2>/dev/null
-          }
+          find_module_name() { basename "$1" | sed 's/\.cpython.*\.so$//;s/\.so$//'; }
+          check_module_has_main() { python -c "import $1; assert hasattr($1, 'main')" 2>/dev/null; }
 
           SO_FILE=$(ls main*.so 2>/dev/null | head -1 || true)
           if [ -n "$SO_FILE" ]; then
@@ -115,34 +98,31 @@ jobs:
               echo "✅ Found valid compiled file: $SO_FILE"
               exit 0
             else
-              echo "⚠️ Existing .so ($SO_FILE) is invalid. Will recompile."
+              echo "⚠️ Existing .so invalid, recompiling."
               rm -f "$SO_FILE"
               SO_FILE=""
             fi
           fi
 
           if [ ! -f main.pyx ]; then
-            echo "❌ No valid .so and no main.pyx found."
+            echo "❌ No valid .so and no main.pyx."
             exit 1
           fi
 
-          echo "🔨 Compiling main.pyx with Cython..."
+          echo "🔨 Compiling main.pyx..."
           rm -f main*.so main.c
           cythonize -i main.pyx
-
           SO_FILE=$(ls main*.so 2>/dev/null | head -1 || true)
           if [ -z "$SO_FILE" ]; then
-            echo "❌ Compilation produced no .so file."
+            echo "❌ Compilation failed."
             exit 1
           fi
-
           MODULE_NAME=$(find_module_name "$SO_FILE")
           if ! check_module_has_main "$MODULE_NAME"; then
-            echo "❌ Compiled .so does not export 'main' function."
+            echo "❌ Compiled .so missing main()."
             exit 1
           fi
-
-          echo "✅ Compiled and verified: $SO_FILE"
+          echo "✅ Compiled: $SO_FILE"
 
           git config user.name "donito-bot"
           git config user.email "bot@users.noreply.github.com"
@@ -157,18 +137,17 @@ jobs:
       - name: Run bot
         env:
           RUBPY_SESSION: ${{ secrets.RUBPY_SESSION }}
-          SHUTDOWN_AFTER_MINUTES: ${{ github.event.inputs.run_minutes || '345' }}
+          SHUTDOWN_AFTER_MINUTES: ${{ github.event.inputs.run_minutes || '290' }}
         run: |
           SO_FILE=$(ls main*.so 2>/dev/null | head -1 || true)
           if [ -z "$SO_FILE" ]; then
-            echo "❌ No .so file to run."
+            echo "❌ No .so to run."
             exit 1
           fi
           MODULE_NAME=$(basename "$SO_FILE" | sed 's/\.cpython.*\.so$//;s/\.so$//')
           echo "🚀 Running module: $MODULE_NAME"
-          echo "📁 Working directory: $(pwd)"
-          echo "📄 Checking session file:"
-          ls -lah bot.rp || echo "⚠️ bot.rp not found!"
+          echo "⏱ Will shutdown after $SHUTDOWN_AFTER_MINUTES minutes"
+          ls -lah bot.rp
           python -c "import $MODULE_NAME; $MODULE_NAME.main()"
         continue-on-error: true
 
@@ -224,3 +203,70 @@ jobs:
           git commit -m "state $(date -u +%FT%TZ)" || true
           git remote set-url origin https://x-access-token:${PAT_TOKEN}@github.com/${{ github.repository }}.git
           git push origin state --force
+          echo "✅ Database persisted to state branch"
+
+      - name: Trigger next run
+        if: always()
+        env:
+          PAT_TOKEN: ${{ secrets.PAT_TOKEN }}
+          CHAIN_REMAINING: ${{ github.event.inputs.chain_remaining || '3' }}
+          NEXT_RUN_MINUTES: ${{ github.event.inputs.run_minutes || '290' }}
+          NEXT_JOB_TIMEOUT: ${{ github.event.inputs.job_timeout || '310' }}
+        run: |
+          set -e
+
+          echo "════════════════════════════════════"
+          echo "🔗 Chain check"
+          echo "   chain_remaining: $CHAIN_REMAINING"
+          echo "════════════════════════════════════"
+
+          # ۱. چک limit زنجیره
+          if [ "$CHAIN_REMAINING" -le 0 ]; then
+            echo "⏹ Chain limit reached (0). Stopping."
+            exit 0
+          fi
+
+          # ۲. چک پنجره‌ی زمانی (پایان 21:30 UTC = 1 AM ایران)
+          CURRENT_UTC_H=$(date -u +%H)
+          CURRENT_UTC_M=$(date -u +%M)
+          CURRENT_UTC_MIN=$(( 10#$CURRENT_UTC_H * 60 + 10#$CURRENT_UTC_M ))
+          WINDOW_END_MIN=$(( 21 * 60 + 30 ))  # 21:30 UTC
+          REMAINING_MIN=$(( WINDOW_END_MIN - CURRENT_UTC_MIN ))
+
+          echo "🕐 Current UTC: ${CURRENT_UTC_H}:${CURRENT_UTC_M}"
+          echo "⏳ Remaining in window: $REMAINING_MIN min (until 21:30 UTC)"
+
+          if [ "$REMAINING_MIN" -le 15 ]; then
+            echo "⏹ Less than 15 min left in window. Stopping."
+            exit 0
+          fi
+
+          # ۳. تنظیم run_minutes برای جاب بعدی
+          ACTUAL_RUN=$NEXT_RUN_MINUTES
+          MAX_RUN=$(( REMAINING_MIN - 10 ))  # ۱۰ دقیقه بافر برای shutdown + push
+          if [ "$MAX_RUN" -lt "$ACTUAL_RUN" ]; then
+            ACTUAL_RUN=$MAX_RUN
+            echo "⏱ Adjusted run_minutes to $ACTUAL_RUN (limited by window)"
+          fi
+
+          NEXT_CHAIN=$(( CHAIN_REMAINING - 1 ))
+          echo "🔗 Next chain_remaining: $NEXT_CHAIN"
+          echo "⏱ Next run_minutes: $ACTUAL_RUN"
+          echo "⏱ Next job_timeout: $NEXT_JOB_TIMEOUT"
+
+          # ۴. Trigger جاب بعدی
+          HTTP_CODE=$(curl -s -o /tmp/trigger_resp.txt -w "%{http_code}" \
+            -X POST \
+            -H "Authorization: Bearer $PAT_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            -H "X-GitHub-Api-Version: 2022-11-28" \
+            "https://api.github.com/repos/${{ github.repository }}/actions/workflows/bot.yml/dispatches" \
+            -d "{\"ref\":\"main\",\"inputs\":{\"run_minutes\":\"$ACTUAL_RUN\",\"job_timeout\":\"$NEXT_JOB_TIMEOUT\",\"chain_remaining\":\"$NEXT_CHAIN\"}}")
+
+          if [ "$HTTP_CODE" = "204" ]; then
+            echo "✅ Next run triggered successfully (HTTP 204)"
+          else
+            echo "❌ Trigger failed (HTTP $HTTP_CODE)"
+            cat /tmp/trigger_resp.txt || true
+            exit 1
+          fi
