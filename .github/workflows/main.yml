@@ -37,7 +37,6 @@ jobs:
             git fetch origin state --depth=1 || true
             git show origin/state:donito_bot.sqlite3 > data/donito_bot.sqlite3 2>/dev/null || true
             if [ -f data/donito_bot.sqlite3 ] && [ ! -s data/donito_bot.sqlite3 ]; then
-              echo "Database file is empty — will create a fresh one"
               rm -f data/donito_bot.sqlite3
             fi
           fi
@@ -55,6 +54,40 @@ jobs:
             pip install --quiet -r requirements.txt
           fi
           pip install --quiet cython
+
+      - name: Prepare session
+        env:
+          RUBPY_SESSION: ${{ secrets.RUBPY_SESSION }}
+        run: |
+          set -e
+          echo "📥 Preparing session file..."
+
+          # حذف فایل‌های قبلی برای اطمینان
+          rm -f bot.rp bot.session
+
+          # چک: base64 هست یا رشته خام؟
+          if [[ "$RUBPY_SESSION" =~ ^[A-Za-z0-9+/=[:space:]]+$ ]] && [ ${#RUBPY_SESSION} -gt 100 ]; then
+            echo "🔓 Decoding from base64..."
+            echo "$RUBPY_SESSION" | tr -d '\n\r ' | base64 -d > bot.rp
+          else
+            echo "📝 Writing as raw string..."
+            printf "%s" "$RUBPY_SESSION" > bot.rp
+          fi
+
+          # بررسی صحت
+          SIZE=$(wc -c < bot.rp)
+          echo "📦 Session file size: $SIZE bytes"
+
+          if [ "$SIZE" -lt 100 ]; then
+            echo "❌ Session file is too small (likely invalid or empty secret)"
+            echo "First 200 chars of secret (for debug):"
+            echo "$RUBPY_SESSION" | head -c 200
+            exit 1
+          fi
+
+          echo "✅ Session file ready:"
+          ls -lah bot.rp
+          file bot.rp
 
       - name: Ensure executable
         env:
@@ -82,7 +115,7 @@ jobs:
               echo "✅ Found valid compiled file: $SO_FILE"
               exit 0
             else
-              echo "⚠️ Existing .so ($SO_FILE) is invalid (no 'main' function). Will recompile."
+              echo "⚠️ Existing .so ($SO_FILE) is invalid. Will recompile."
               rm -f "$SO_FILE"
               SO_FILE=""
             fi
@@ -90,7 +123,6 @@ jobs:
 
           if [ ! -f main.pyx ]; then
             echo "❌ No valid .so and no main.pyx found."
-            echo "   Please add main.pyx to the repository and re-run."
             exit 1
           fi
 
@@ -107,7 +139,6 @@ jobs:
           MODULE_NAME=$(find_module_name "$SO_FILE")
           if ! check_module_has_main "$MODULE_NAME"; then
             echo "❌ Compiled .so does not export 'main' function."
-            echo "   Make sure main.pyx has a top-level 'def main():'."
             exit 1
           fi
 
@@ -123,13 +154,6 @@ jobs:
           git pull --rebase origin ${{ github.ref_name }} || true
           git push origin HEAD:${{ github.ref_name }} || echo "⚠️ Push failed or nothing to push"
 
-      - name: Prepare session
-        env:
-          RUBPY_SESSION: ${{ secrets.RUBPY_SESSION }}
-        run: |
-          echo "$RUBPY_SESSION" | base64 -d > bot.session 2>/dev/null || echo "$RUBPY_SESSION" > bot.session
-          ls -lah bot.session
-
       - name: Run bot
         env:
           RUBPY_SESSION: ${{ secrets.RUBPY_SESSION }}
@@ -142,6 +166,9 @@ jobs:
           fi
           MODULE_NAME=$(basename "$SO_FILE" | sed 's/\.cpython.*\.so$//;s/\.so$//')
           echo "🚀 Running module: $MODULE_NAME"
+          echo "📁 Working directory: $(pwd)"
+          echo "📄 Checking session file:"
+          ls -lah bot.rp || echo "⚠️ bot.rp not found!"
           python -c "import $MODULE_NAME; $MODULE_NAME.main()"
         continue-on-error: true
 
