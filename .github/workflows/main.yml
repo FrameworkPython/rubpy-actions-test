@@ -5,17 +5,13 @@ on:
   workflow_dispatch:
     inputs:
       run_minutes:
-        description: 'مدت اجرای ربات (دقیقه)'
+        description: 'مدت اجرای هر جاب (دقیقه)'
         required: false
-        default: '2'
+        default: '290'
       job_timeout:
-        description: 'حداکثر زمان job (دقیقه)'
+        description: 'حداکثر زمان هر جاب (دقیقه)'
         required: false
-        default: '10'
-      chain_remaining:
-        description: 'تعداد جاب‌های بعدی (0 = توقف)'
-        required: false
-        default: '1'
+        default: '310'
 
   schedule:
     - cron: '30 11 * * *'
@@ -24,30 +20,36 @@ concurrency:
   group: donito-bot
   cancel-in-progress: false
 
+permissions:
+  contents: write
+
 jobs:
-  run:
+
+  # ==========================================
+  # JOB 1
+  # ==========================================
+
+  run_first:
+    name: Donito Bot - Job 1
     runs-on: ubuntu-latest
     timeout-minutes: ${{ fromJSON(github.event.inputs.job_timeout || '310') }}
 
-    permissions:
-      contents: write
-      actions: write
-
     steps:
+
       - name: Checkout code
         uses: actions/checkout@v4
 
-      - name: Restore database from state branch
+      - name: Restore database
         run: |
           mkdir -p data
 
           if git ls-remote --exit-code --heads origin state >/dev/null 2>&1; then
-            git fetch origin state --depth=1 || true
+            git fetch origin state --depth=1
             git show origin/state:donito_bot.sqlite3 > data/donito_bot.sqlite3 2>/dev/null || true
+          fi
 
-            if [ -f data/donito_bot.sqlite3 ] && [ ! -s data/donito_bot.sqlite3 ]; then
-              rm -f data/donito_bot.sqlite3
-            fi
+          if [ -f data/donito_bot.sqlite3 ] && [ ! -s data/donito_bot.sqlite3 ]; then
+            rm -f data/donito_bot.sqlite3
           fi
 
           ls -lah data/ || true
@@ -89,8 +91,6 @@ jobs:
             exit 1
           fi
 
-          ls -lah bot.rp
-
       - name: Ensure executable
         env:
           PAT_TOKEN: ${{ secrets.PAT_TOKEN }}
@@ -117,6 +117,7 @@ jobs:
               exit 0
             fi
 
+            echo "Invalid compiled module. Rebuilding."
             rm -f "$SO_FILE"
           fi
 
@@ -144,7 +145,7 @@ jobs:
             exit 1
           fi
 
-          echo "Compiled successfully: $SO_FILE"
+          echo "Compilation successful: $SO_FILE"
 
           git config user.name "donito-bot"
           git config user.email "bot@users.noreply.github.com"
@@ -154,12 +155,12 @@ jobs:
 
           rm -f main.pyx main.c
 
-          git commit -m "compile: main.pyx to $SO_FILE ($(date -u +%FT%TZ))" || true
+          git commit -m "compile: $SO_FILE ($(date -u +%FT%TZ))" || true
 
           git remote set-url origin "https://x-access-token:${PAT_TOKEN}@github.com/${{ github.repository }}.git"
 
           git pull --rebase origin "${GITHUB_REF_NAME}" || true
-          git push origin "HEAD:${GITHUB_REF_NAME}" || echo "Push failed or nothing to push."
+          git push origin "HEAD:${GITHUB_REF_NAME}"
 
       - name: Run bot
         env:
@@ -203,7 +204,7 @@ jobs:
           PY
           fi
 
-      - name: Persist database to state branch
+      - name: Persist database
         if: always()
         env:
           PAT_TOKEN: ${{ secrets.PAT_TOKEN }}
@@ -211,9 +212,11 @@ jobs:
           set -e
 
           if [ ! -f data/donito_bot.sqlite3 ]; then
-            echo "No database file found. Skipping."
+            echo "No database found."
             exit 0
           fi
+
+          cp data/donito_bot.sqlite3 /tmp/donito_bot.sqlite3
 
           git config user.name "donito-bot"
           git config user.email "bot@users.noreply.github.com"
@@ -225,14 +228,15 @@ jobs:
           if git ls-remote --exit-code --heads origin state >/dev/null 2>&1; then
             git checkout -B state origin/state
           else
-            git checkout -B state
+            git checkout --orphan state
+            git rm -rf . >/dev/null 2>&1 || true
           fi
 
           if [ -f donito_bot.sqlite3 ]; then
             cp donito_bot.sqlite3 donito_bot.backup.sqlite3
           fi
 
-          cp data/donito_bot.sqlite3 donito_bot.sqlite3
+          cp /tmp/donito_bot.sqlite3 donito_bot.sqlite3
 
           git add -f donito_bot.sqlite3
 
@@ -245,54 +249,167 @@ jobs:
 
           echo "Database persisted successfully."
 
-      - name: Trigger next run
-        if: always()
+  # ==========================================
+  # JOB 2
+  # ==========================================
+
+  run_second:
+    name: Donito Bot - Job 2
+    needs: run_first
+    runs-on: ubuntu-latest
+    timeout-minutes: ${{ fromJSON(github.event.inputs.job_timeout || '310') }}
+
+    steps:
+
+      - name: Checkout latest code
+        uses: actions/checkout@v4
+
+      - name: Restore database
+        run: |
+          mkdir -p data
+
+          git fetch origin state --depth=1
+
+          git show origin/state:donito_bot.sqlite3 > data/donito_bot.sqlite3 2>/dev/null || true
+
+          if [ -f data/donito_bot.sqlite3 ] && [ ! -s data/donito_bot.sqlite3 ]; then
+            rm -f data/donito_bot.sqlite3
+          fi
+
+          ls -lah data/ || true
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install dependencies
+        run: |
+          pip install --quiet --upgrade pip
+
+          if [ -f requirements.txt ]; then
+            pip install --quiet -r requirements.txt
+          fi
+
+          pip install --quiet cython
+
+      - name: Prepare session
         env:
-          PAT_TOKEN: ${{ secrets.PAT_TOKEN }}
-          CHAIN_REMAINING: ${{ github.event.inputs.chain_remaining || '1' }}
-          NEXT_RUN_MINUTES: ${{ github.event.inputs.run_minutes || '2' }}
-          NEXT_JOB_TIMEOUT: ${{ github.event.inputs.job_timeout || '10' }}
+          RUBPY_SESSION: ${{ secrets.RUBPY_SESSION }}
         run: |
           set -e
 
-          echo "===================================="
-          echo "Chain check"
-          echo "chain_remaining: $CHAIN_REMAINING"
-          echo "===================================="
+          rm -f bot.rp bot.session
 
-          if ! [[ "$CHAIN_REMAINING" =~ ^[0-9]+$ ]]; then
-            echo "Invalid chain_remaining value."
+          if [[ "$RUBPY_SESSION" =~ ^[A-Za-z0-9+/=[:space:]]+$ ]] && [ ${#RUBPY_SESSION} -gt 100 ]; then
+            echo "$RUBPY_SESSION" | tr -d '\n\r ' | base64 -d > bot.rp
+          else
+            printf "%s" "$RUBPY_SESSION" > bot.rp
+          fi
+
+          SIZE=$(wc -c < bot.rp)
+          echo "Session size: $SIZE bytes"
+
+          if [ "$SIZE" -lt 100 ]; then
+            echo "Session file too small."
             exit 1
           fi
 
-          if [ "$CHAIN_REMAINING" -le 0 ]; then
-            echo "Chain limit reached. Stopping."
+      - name: Ensure executable
+        run: |
+          set -e
+
+          SO_FILE=$(ls main*.so 2>/dev/null | head -1 || true)
+
+          if [ -z "$SO_FILE" ]; then
+            echo "No compiled module found in repository."
+            exit 1
+          fi
+
+          MODULE_NAME=$(basename "$SO_FILE" | sed 's/\.cpython.*\.so$//;s/\.so$//')
+
+          python -c "import $MODULE_NAME; assert callable(getattr($MODULE_NAME, 'main', None))"
+
+          echo "Using compiled module: $SO_FILE"
+
+      - name: Run bot
+        env:
+          RUBPY_SESSION: ${{ secrets.RUBPY_SESSION }}
+          SHUTDOWN_AFTER_MINUTES: ${{ github.event.inputs.run_minutes || '290' }}
+        run: |
+          set -e
+
+          SO_FILE=$(ls main*.so 2>/dev/null | head -1 || true)
+
+          if [ -z "$SO_FILE" ]; then
+            echo "No compiled module found."
+            exit 1
+          fi
+
+          MODULE_NAME=$(basename "$SO_FILE" | sed 's/\.cpython.*\.so$//;s/\.so$//')
+
+          echo "Running module: $MODULE_NAME"
+          echo "Shutdown after: $SHUTDOWN_AFTER_MINUTES minutes"
+
+          ls -lah bot.rp
+
+          python -c "import $MODULE_NAME; $MODULE_NAME.main()"
+        continue-on-error: true
+
+      - name: Checkpoint database
+        if: always()
+        run: |
+          if [ -f data/donito_bot.sqlite3 ]; then
+            python - <<'PY'
+          import sqlite3
+
+          try:
+              connection = sqlite3.connect("data/donito_bot.sqlite3")
+              connection.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+              connection.commit()
+              connection.close()
+              print("Database checkpoint successful.")
+          except Exception as error:
+              print("Database checkpoint failed:", error)
+          PY
+          fi
+
+      - name: Persist database
+        if: always()
+        env:
+          PAT_TOKEN: ${{ secrets.PAT_TOKEN }}
+        run: |
+          set -e
+
+          if [ ! -f data/donito_bot.sqlite3 ]; then
+            echo "No database found."
             exit 0
           fi
 
-          if ! [[ "$NEXT_RUN_MINUTES" =~ ^[0-9]+$ ]] || [ "$NEXT_RUN_MINUTES" -lt 1 ]; then
-            echo "Invalid run_minutes value."
-            exit 1
+          cp data/donito_bot.sqlite3 /tmp/donito_bot.sqlite3
+
+          git config user.name "donito-bot"
+          git config user.email "bot@users.noreply.github.com"
+
+          git remote set-url origin "https://x-access-token:${PAT_TOKEN}@github.com/${{ github.repository }}.git"
+
+          git fetch origin state --depth=1
+
+          git checkout -B state origin/state
+
+          if [ -f donito_bot.sqlite3 ]; then
+            cp donito_bot.sqlite3 donito_bot.backup.sqlite3
           fi
 
-          NEXT_CHAIN=$((CHAIN_REMAINING - 1))
+          cp /tmp/donito_bot.sqlite3 donito_bot.sqlite3
 
-          echo "Next chain_remaining: $NEXT_CHAIN"
-          echo "Next run_minutes: $NEXT_RUN_MINUTES"
-          echo "Next job_timeout: $NEXT_JOB_TIMEOUT"
+          git add -f donito_bot.sqlite3
 
-          HTTP_CODE=$(curl -s -o /tmp/trigger_resp.txt -w "%{http_code}" \
-            -X POST \
-            -H "Authorization: Bearer $PAT_TOKEN" \
-            -H "Accept: application/vnd.github+json" \
-            -H "X-GitHub-Api-Version: 2022-11-28" \
-            "https://api.github.com/repos/${{ github.repository }}/actions/workflows/bot.yml/dispatches" \
-            -d "{\"ref\":\"main\",\"inputs\":{\"run_minutes\":\"$NEXT_RUN_MINUTES\",\"job_timeout\":\"$NEXT_JOB_TIMEOUT\",\"chain_remaining\":\"$NEXT_CHAIN\"}}")
-
-          if [ "$HTTP_CODE" = "204" ]; then
-            echo "Next run triggered successfully."
-          else
-            echo "Trigger failed. HTTP $HTTP_CODE"
-            cat /tmp/trigger_resp.txt || true
-            exit 1
+          if [ -f donito_bot.backup.sqlite3 ]; then
+            git add -f donito_bot.backup.sqlite3
           fi
+
+          git commit -m "state $(date -u +%FT%TZ)" || true
+          git push origin state --force
+
+          echo "Database persisted successfully."
