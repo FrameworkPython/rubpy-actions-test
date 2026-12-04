@@ -1,3 +1,4 @@
+
 name: Donito Bot
 
 on:
@@ -6,17 +7,18 @@ on:
       run_minutes:
         description: 'مدت اجرای ربات (دقیقه)'
         required: false
-        default: '290'
+        default: '2'
       job_timeout:
         description: 'حداکثر زمان job (دقیقه)'
         required: false
-        default: '310'
+        default: '10'
       chain_remaining:
-        description: 'چند جاب دیگه بعد از این trigger بشه (0 = توقف)'
+        description: 'تعداد جاب‌های بعدی (0 = توقف)'
         required: false
-        default: '3'
+        default: '1'
+
   schedule:
-    - cron: '30 11 * * *'  # ساعت ۳ ظهر ایران (11:30 UTC)
+    - cron: '30 11 * * *'
 
 concurrency:
   group: donito-bot
@@ -26,6 +28,7 @@ jobs:
   run:
     runs-on: ubuntu-latest
     timeout-minutes: ${{ fromJSON(github.event.inputs.job_timeout || '310') }}
+
     permissions:
       contents: write
       actions: write
@@ -37,13 +40,16 @@ jobs:
       - name: Restore database from state branch
         run: |
           mkdir -p data
+
           if git ls-remote --exit-code --heads origin state >/dev/null 2>&1; then
             git fetch origin state --depth=1 || true
             git show origin/state:donito_bot.sqlite3 > data/donito_bot.sqlite3 2>/dev/null || true
+
             if [ -f data/donito_bot.sqlite3 ] && [ ! -s data/donito_bot.sqlite3 ]; then
               rm -f data/donito_bot.sqlite3
             fi
           fi
+
           ls -lah data/ || true
 
       - name: Setup Python
@@ -54,9 +60,11 @@ jobs:
       - name: Install dependencies
         run: |
           pip install --quiet --upgrade pip
+
           if [ -f requirements.txt ]; then
             pip install --quiet -r requirements.txt
           fi
+
           pip install --quiet cython
 
       - name: Prepare session
@@ -64,21 +72,23 @@ jobs:
           RUBPY_SESSION: ${{ secrets.RUBPY_SESSION }}
         run: |
           set -e
-          echo "📥 Preparing session file..."
+
           rm -f bot.rp bot.session
+
           if [[ "$RUBPY_SESSION" =~ ^[A-Za-z0-9+/=[:space:]]+$ ]] && [ ${#RUBPY_SESSION} -gt 100 ]; then
-            echo "🔓 Decoding from base64..."
             echo "$RUBPY_SESSION" | tr -d '\n\r ' | base64 -d > bot.rp
           else
-            echo "📝 Writing as raw string..."
             printf "%s" "$RUBPY_SESSION" > bot.rp
           fi
+
           SIZE=$(wc -c < bot.rp)
-          echo "📦 Session file size: $SIZE bytes"
+          echo "Session size: $SIZE bytes"
+
           if [ "$SIZE" -lt 100 ]; then
-            echo "❌ Session file too small"
+            echo "Session file too small."
             exit 1
           fi
+
           ls -lah bot.rp
 
       - name: Ensure executable
@@ -86,68 +96,92 @@ jobs:
           PAT_TOKEN: ${{ secrets.PAT_TOKEN }}
         run: |
           set -e
-          if [ -f main.py ]; then rm -f main.py; fi
 
-          find_module_name() { basename "$1" | sed 's/\.cpython.*\.so$//;s/\.so$//'; }
-          check_module_has_main() { python -c "import $1; assert hasattr($1, 'main')" 2>/dev/null; }
+          rm -f main.py
+
+          find_module_name() {
+            basename "$1" | sed 's/\.cpython.*\.so$//;s/\.so$//'
+          }
+
+          check_module_has_main() {
+            python -c "import $1; assert callable(getattr($1, 'main', None))" 2>/dev/null
+          }
 
           SO_FILE=$(ls main*.so 2>/dev/null | head -1 || true)
+
           if [ -n "$SO_FILE" ]; then
             MODULE_NAME=$(find_module_name "$SO_FILE")
+
             if check_module_has_main "$MODULE_NAME"; then
-              echo "✅ Found valid compiled file: $SO_FILE"
+              echo "Valid compiled module found: $SO_FILE"
               exit 0
-            else
-              echo "⚠️ Existing .so invalid, recompiling."
-              rm -f "$SO_FILE"
-              SO_FILE=""
             fi
+
+            rm -f "$SO_FILE"
           fi
 
           if [ ! -f main.pyx ]; then
-            echo "❌ No valid .so and no main.pyx."
+            echo "No valid .so and no main.pyx found."
             exit 1
           fi
 
-          echo "🔨 Compiling main.pyx..."
+          echo "Compiling main.pyx..."
+
           rm -f main*.so main.c
           cythonize -i main.pyx
+
           SO_FILE=$(ls main*.so 2>/dev/null | head -1 || true)
+
           if [ -z "$SO_FILE" ]; then
-            echo "❌ Compilation failed."
+            echo "Compilation failed."
             exit 1
           fi
+
           MODULE_NAME=$(find_module_name "$SO_FILE")
+
           if ! check_module_has_main "$MODULE_NAME"; then
-            echo "❌ Compiled .so missing main()."
+            echo "Compiled module does not contain main()."
             exit 1
           fi
-          echo "✅ Compiled: $SO_FILE"
+
+          echo "Compiled successfully: $SO_FILE"
 
           git config user.name "donito-bot"
           git config user.email "bot@users.noreply.github.com"
+
           git add -f "$SO_FILE"
           git rm --cached main.pyx 2>/dev/null || true
+
           rm -f main.pyx main.c
-          git commit -m "compile: main.pyx → $SO_FILE ($(date -u +%FT%TZ))" || true
-          git remote set-url origin https://x-access-token:${PAT_TOKEN}@github.com/${{ github.repository }}.git
-          git pull --rebase origin ${{ github.ref_name }} || true
-          git push origin HEAD:${{ github.ref_name }} || echo "⚠️ Push failed or nothing to push"
+
+          git commit -m "compile: main.pyx to $SO_FILE ($(date -u +%FT%TZ))" || true
+
+          git remote set-url origin "https://x-access-token:${PAT_TOKEN}@github.com/${{ github.repository }}.git"
+
+          git pull --rebase origin "${GITHUB_REF_NAME}" || true
+          git push origin "HEAD:${GITHUB_REF_NAME}" || echo "Push failed or nothing to push."
 
       - name: Run bot
         env:
           RUBPY_SESSION: ${{ secrets.RUBPY_SESSION }}
           SHUTDOWN_AFTER_MINUTES: ${{ github.event.inputs.run_minutes || '290' }}
         run: |
+          set -e
+
           SO_FILE=$(ls main*.so 2>/dev/null | head -1 || true)
+
           if [ -z "$SO_FILE" ]; then
-            echo "❌ No .so to run."
+            echo "No compiled module found."
             exit 1
           fi
+
           MODULE_NAME=$(basename "$SO_FILE" | sed 's/\.cpython.*\.so$//;s/\.so$//')
-          echo "🚀 Running module: $MODULE_NAME"
-          echo "⏱ Will shutdown after $SHUTDOWN_AFTER_MINUTES minutes"
+
+          echo "Running module: $MODULE_NAME"
+          echo "Shutdown after: $SHUTDOWN_AFTER_MINUTES minutes"
+
           ls -lah bot.rp
+
           python -c "import $MODULE_NAME; $MODULE_NAME.main()"
         continue-on-error: true
 
@@ -157,14 +191,15 @@ jobs:
           if [ -f data/donito_bot.sqlite3 ]; then
             python - <<'PY'
           import sqlite3
+
           try:
-              c = sqlite3.connect("data/donito_bot.sqlite3")
-              c.execute("PRAGMA wal_checkpoint(TRUNCATE)")
-              c.commit()
-              c.close()
-              print("checkpoint ok")
-          except Exception as e:
-              print("checkpoint failed:", e)
+              connection = sqlite3.connect("data/donito_bot.sqlite3")
+              connection.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+              connection.commit()
+              connection.close()
+              print("Database checkpoint successful.")
+          except Exception as error:
+              print("Database checkpoint failed:", error)
           PY
           fi
 
@@ -173,15 +208,20 @@ jobs:
         env:
           PAT_TOKEN: ${{ secrets.PAT_TOKEN }}
         run: |
+          set -e
+
           if [ ! -f data/donito_bot.sqlite3 ]; then
-            echo "no db file, skipping"
+            echo "No database file found. Skipping."
             exit 0
           fi
 
-          git config user.name  "donito-bot"
+          git config user.name "donito-bot"
           git config user.email "bot@users.noreply.github.com"
 
+          git remote set-url origin "https://x-access-token:${PAT_TOKEN}@github.com/${{ github.repository }}.git"
+
           git fetch origin state --depth=1 2>/dev/null || true
+
           if git ls-remote --exit-code --heads origin state >/dev/null 2>&1; then
             git checkout -B state origin/state
           else
@@ -190,83 +230,69 @@ jobs:
 
           if [ -f donito_bot.sqlite3 ]; then
             cp donito_bot.sqlite3 donito_bot.backup.sqlite3
-            echo "previous db backed up"
           fi
 
           cp data/donito_bot.sqlite3 donito_bot.sqlite3
 
           git add -f donito_bot.sqlite3
+
           if [ -f donito_bot.backup.sqlite3 ]; then
             git add -f donito_bot.backup.sqlite3
           fi
 
           git commit -m "state $(date -u +%FT%TZ)" || true
-          git remote set-url origin https://x-access-token:${PAT_TOKEN}@github.com/${{ github.repository }}.git
           git push origin state --force
-          echo "✅ Database persisted to state branch"
+
+          echo "Database persisted successfully."
 
       - name: Trigger next run
         if: always()
         env:
           PAT_TOKEN: ${{ secrets.PAT_TOKEN }}
-          CHAIN_REMAINING: ${{ github.event.inputs.chain_remaining || '3' }}
-          NEXT_RUN_MINUTES: ${{ github.event.inputs.run_minutes || '290' }}
-          NEXT_JOB_TIMEOUT: ${{ github.event.inputs.job_timeout || '310' }}
+          CHAIN_REMAINING: ${{ github.event.inputs.chain_remaining || '1' }}
+          NEXT_RUN_MINUTES: ${{ github.event.inputs.run_minutes || '2' }}
+          NEXT_JOB_TIMEOUT: ${{ github.event.inputs.job_timeout || '10' }}
         run: |
           set -e
 
-          echo "════════════════════════════════════"
-          echo "🔗 Chain check"
-          echo "   chain_remaining: $CHAIN_REMAINING"
-          echo "════════════════════════════════════"
+          echo "===================================="
+          echo "Chain check"
+          echo "chain_remaining: $CHAIN_REMAINING"
+          echo "===================================="
 
-          # ۱. چک limit زنجیره
+          if ! [[ "$CHAIN_REMAINING" =~ ^[0-9]+$ ]]; then
+            echo "Invalid chain_remaining value."
+            exit 1
+          fi
+
           if [ "$CHAIN_REMAINING" -le 0 ]; then
-            echo "⏹ Chain limit reached (0). Stopping."
+            echo "Chain limit reached. Stopping."
             exit 0
           fi
 
-          # ۲. چک پنجره‌ی زمانی (پایان 21:30 UTC = 1 AM ایران)
-          CURRENT_UTC_H=$(date -u +%H)
-          CURRENT_UTC_M=$(date -u +%M)
-          CURRENT_UTC_MIN=$(( 10#$CURRENT_UTC_H * 60 + 10#$CURRENT_UTC_M ))
-          WINDOW_END_MIN=$(( 21 * 60 + 30 ))  # 21:30 UTC
-          REMAINING_MIN=$(( WINDOW_END_MIN - CURRENT_UTC_MIN ))
-
-          echo "🕐 Current UTC: ${CURRENT_UTC_H}:${CURRENT_UTC_M}"
-          echo "⏳ Remaining in window: $REMAINING_MIN min (until 21:30 UTC)"
-
-          if [ "$REMAINING_MIN" -le 15 ]; then
-            echo "⏹ Less than 15 min left in window. Stopping."
-            exit 0
+          if ! [[ "$NEXT_RUN_MINUTES" =~ ^[0-9]+$ ]] || [ "$NEXT_RUN_MINUTES" -lt 1 ]; then
+            echo "Invalid run_minutes value."
+            exit 1
           fi
 
-          # ۳. تنظیم run_minutes برای جاب بعدی
-          ACTUAL_RUN=$NEXT_RUN_MINUTES
-          MAX_RUN=$(( REMAINING_MIN - 10 ))  # ۱۰ دقیقه بافر برای shutdown + push
-          if [ "$MAX_RUN" -lt "$ACTUAL_RUN" ]; then
-            ACTUAL_RUN=$MAX_RUN
-            echo "⏱ Adjusted run_minutes to $ACTUAL_RUN (limited by window)"
-          fi
+          NEXT_CHAIN=$((CHAIN_REMAINING - 1))
 
-          NEXT_CHAIN=$(( CHAIN_REMAINING - 1 ))
-          echo "🔗 Next chain_remaining: $NEXT_CHAIN"
-          echo "⏱ Next run_minutes: $ACTUAL_RUN"
-          echo "⏱ Next job_timeout: $NEXT_JOB_TIMEOUT"
+          echo "Next chain_remaining: $NEXT_CHAIN"
+          echo "Next run_minutes: $NEXT_RUN_MINUTES"
+          echo "Next job_timeout: $NEXT_JOB_TIMEOUT"
 
-          # ۴. Trigger جاب بعدی
           HTTP_CODE=$(curl -s -o /tmp/trigger_resp.txt -w "%{http_code}" \
             -X POST \
             -H "Authorization: Bearer $PAT_TOKEN" \
             -H "Accept: application/vnd.github+json" \
             -H "X-GitHub-Api-Version: 2022-11-28" \
             "https://api.github.com/repos/${{ github.repository }}/actions/workflows/bot.yml/dispatches" \
-            -d "{\"ref\":\"main\",\"inputs\":{\"run_minutes\":\"$ACTUAL_RUN\",\"job_timeout\":\"$NEXT_JOB_TIMEOUT\",\"chain_remaining\":\"$NEXT_CHAIN\"}}")
+            -d "{\"ref\":\"main\",\"inputs\":{\"run_minutes\":\"$NEXT_RUN_MINUTES\",\"job_timeout\":\"$NEXT_JOB_TIMEOUT\",\"chain_remaining\":\"$NEXT_CHAIN\"}}")
 
           if [ "$HTTP_CODE" = "204" ]; then
-            echo "✅ Next run triggered successfully (HTTP 204)"
+            echo "Next run triggered successfully."
           else
-            echo "❌ Trigger failed (HTTP $HTTP_CODE)"
+            echo "Trigger failed. HTTP $HTTP_CODE"
             cat /tmp/trigger_resp.txt || true
             exit 1
           fi
