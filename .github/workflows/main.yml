@@ -13,9 +13,6 @@ on:
         required: false
         default: '310'
 
-  schedule:
-  - cron: '50 21 * * *'
-
 concurrency:
   group: donito-bot
   cancel-in-progress: false
