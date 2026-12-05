@@ -23,7 +23,7 @@ permissions:
 jobs:
 
   # ==========================================
-  # JOB 1 - BUILD + INSTALL + RUN
+  # JOB 1 - PREPARE + RUN
   # ==========================================
 
   run_first:
@@ -38,6 +38,7 @@ jobs:
 
       - name: Restore database
         run: |
+          set -e
           mkdir -p data
 
           if git ls-remote --exit-code --heads origin state >/dev/null 2>&1; then
@@ -56,19 +57,19 @@ jobs:
         with:
           python-version: '3.11'
 
-      - name: Create environment and install dependencies
+      - name: Install dependencies
         run: |
           set -e
 
-          python -m venv .venv
+          python -m pip install --quiet --upgrade pip
 
-          .venv/bin/pip install --quiet --upgrade pip
+          mkdir -p runtime/site-packages
 
           if [ -f requirements.txt ]; then
-            .venv/bin/pip install --quiet -r requirements.txt
+            python -m pip install --quiet --upgrade \
+              --target runtime/site-packages \
+              -r requirements.txt
           fi
-
-          .venv/bin/pip install --quiet cython
 
       - name: Prepare session
         env:
@@ -85,6 +86,7 @@ jobs:
           fi
 
           SIZE=$(wc -c < bot.rp)
+
           echo "Session size: $SIZE bytes"
 
           if [ "$SIZE" -lt 100 ]; then
@@ -92,46 +94,141 @@ jobs:
             exit 1
           fi
 
-      - name: Compile Cython module
+      # ==========================================
+      # CHECK SO FIRST - COMPILE ONLY IF NEEDED
+      # ==========================================
+
+      - name: Ensure executable
+        env:
+          PAT_TOKEN: ${{ secrets.PAT_TOKEN }}
         run: |
           set -e
 
-          rm -f main.py main*.so main.c
+          export PYTHONPATH="$GITHUB_WORKSPACE/runtime/site-packages${PYTHONPATH:+:$PYTHONPATH}"
 
-          if [ ! -f main.pyx ]; then
-            echo "main.pyx not found."
-            exit 1
-          fi
+          find_module_name() {
+            basename "$1" | sed 's/\.cpython.*\.so$//;s/\.so$//'
+          }
 
-          .venv/bin/cythonize -i main.pyx
+          check_module_has_main() {
+            MODULE_NAME="$1" python -c '
+          import importlib
+          import os
+
+          module = importlib.import_module(os.environ["MODULE_NAME"])
+          assert callable(getattr(module, "main", None))
+          ' 2>/dev/null
+          }
 
           SO_FILE=$(ls main*.so 2>/dev/null | head -1 || true)
+          COMPILED_NOW=0
 
-          if [ -z "$SO_FILE" ]; then
-            echo "Compilation failed."
-            exit 1
+          # First check existing .so
+          if [ -n "$SO_FILE" ]; then
+
+            MODULE_NAME=$(find_module_name "$SO_FILE")
+
+            if check_module_has_main "$MODULE_NAME"; then
+              echo "Valid compiled module found: $SO_FILE"
+              echo "Compilation skipped."
+            else
+              echo "Existing .so is invalid or incompatible."
+              rm -f "$SO_FILE"
+              SO_FILE=""
+            fi
+
           fi
 
-          MODULE_NAME=$(basename "$SO_FILE" | sed 's/\.cpython.*\.so$//;s/\.so$//')
+          # Compile only when no valid .so exists
+          if [ -z "$SO_FILE" ]; then
 
-          .venv/bin/python -c "import $MODULE_NAME; assert callable(getattr($MODULE_NAME, 'main', None))"
+            if [ ! -f main.pyx ]; then
+              echo "No valid .so and no main.pyx found."
+              exit 1
+            fi
 
-          echo "Compilation successful: $SO_FILE"
+            echo "Installing Cython for compilation..."
+
+            python -m pip install --quiet cython setuptools wheel
+
+            echo "Compiling main.pyx..."
+
+            rm -f main.c
+
+            cythonize -i main.pyx
+
+            SO_FILE=$(ls main*.so 2>/dev/null | head -1 || true)
+
+            if [ -z "$SO_FILE" ]; then
+              echo "Compilation failed."
+              exit 1
+            fi
+
+            MODULE_NAME=$(find_module_name "$SO_FILE")
+
+            if ! check_module_has_main "$MODULE_NAME"; then
+              echo "Compiled module does not contain a valid main()."
+              exit 1
+            fi
+
+            echo "Compilation successful: $SO_FILE"
+
+            COMPILED_NOW=1
+
+          fi
+
+          # Push newly compiled module to repository
+          if [ "$COMPILED_NOW" -eq 1 ]; then
+
+            git config user.name "donito-bot"
+            git config user.email "bot@users.noreply.github.com"
+
+            git add -f "$SO_FILE"
+            git rm --cached main.pyx 2>/dev/null || true
+
+            rm -f main.pyx main.c
+
+            git commit -m "compile: $SO_FILE ($(date -u +%FT%TZ))" || true
+
+            if [ -z "$PAT_TOKEN" ]; then
+              echo "PAT_TOKEN is missing."
+              exit 1
+            fi
+
+            git remote set-url origin \
+              "https://x-access-token:${PAT_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+
+            git pull --rebase origin "$GITHUB_REF_NAME"
+
+            git push origin "HEAD:${GITHUB_REF_NAME}"
+
+          fi
+
+          echo "Executable ready: $SO_FILE"
+
+      # ==========================================
+      # TRANSFER PREPARED RUNTIME TO JOB 2
+      # ==========================================
 
       - name: Upload prepared runtime
         uses: actions/upload-artifact@v4
         with:
           name: donito-runtime
           path: |
-            .venv/
+            runtime/site-packages/
             main*.so
           if-no-files-found: error
           retention-days: 1
+
+      # ==========================================
+      # RUN BOT
+      # ==========================================
 
       - name: Run bot
         env:
           RUBPY_SESSION: ${{ secrets.RUBPY_SESSION }}
           SHUTDOWN_AFTER_MINUTES: ${{ github.event.inputs.run_minutes || '290' }}
+          PYTHONPATH: ${{ github.workspace }}/runtime/site-packages
         run: |
           set -e
 
@@ -147,14 +244,16 @@ jobs:
           echo "Running module: $MODULE_NAME"
           echo "Shutdown after: $SHUTDOWN_AFTER_MINUTES minutes"
 
-          .venv/bin/python -c "import $MODULE_NAME; $MODULE_NAME.main()"
+          ls -lah bot.rp
+
+          python -c "import $MODULE_NAME; $MODULE_NAME.main()"
         continue-on-error: true
 
       - name: Checkpoint database
         if: always()
         run: |
           if [ -f data/donito_bot.sqlite3 ]; then
-            .venv/bin/python - <<'PY'
+            python - <<'PY'
           import sqlite3
 
           try:
@@ -185,7 +284,8 @@ jobs:
           git config user.name "donito-bot"
           git config user.email "bot@users.noreply.github.com"
 
-          git remote set-url origin "https://x-access-token:${PAT_TOKEN}@github.com/${{ github.repository }}.git"
+          git remote set-url origin \
+            "https://x-access-token:${PAT_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
 
           git fetch origin state --depth=1 2>/dev/null || true
 
@@ -214,7 +314,7 @@ jobs:
           echo "Database persisted successfully."
 
   # ==========================================
-  # JOB 2 - RESTORE PREPARED RUNTIME + RUN
+  # JOB 2 - USE PREPARED RUNTIME
   # ==========================================
 
   run_second:
@@ -232,6 +332,9 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: '3.11'
+
+      # No pip install and no Cython here.
+      # Download the prepared libraries and compiled module.
 
       - name: Download prepared runtime
         uses: actions/download-artifact@v4
@@ -270,6 +373,7 @@ jobs:
           fi
 
           SIZE=$(wc -c < bot.rp)
+
           echo "Session size: $SIZE bytes"
 
           if [ "$SIZE" -lt 100 ]; then
@@ -278,43 +382,58 @@ jobs:
           fi
 
       - name: Verify prepared runtime
+        env:
+          PYTHONPATH: ${{ github.workspace }}/runtime/site-packages
         run: |
           set -e
 
           SO_FILE=$(ls main*.so 2>/dev/null | head -1 || true)
 
-          if [ -z "$SO_FILE" ] || [ ! -x .venv/bin/python ]; then
-            echo "Prepared runtime is incomplete."
+          if [ -z "$SO_FILE" ]; then
+            echo "No compiled module received."
             exit 1
           fi
 
           MODULE_NAME=$(basename "$SO_FILE" | sed 's/\.cpython.*\.so$//;s/\.so$//')
 
-          .venv/bin/python -c "import $MODULE_NAME; assert callable(getattr($MODULE_NAME, 'main', None))"
+          python -c "import $MODULE_NAME; assert callable(getattr($MODULE_NAME, 'main', None))"
 
           echo "Prepared runtime verified: $SO_FILE"
+
+      # ==========================================
+      # RUN BOT
+      # ==========================================
 
       - name: Run bot
         env:
           RUBPY_SESSION: ${{ secrets.RUBPY_SESSION }}
           SHUTDOWN_AFTER_MINUTES: ${{ github.event.inputs.run_minutes || '290' }}
+          PYTHONPATH: ${{ github.workspace }}/runtime/site-packages
         run: |
           set -e
 
           SO_FILE=$(ls main*.so 2>/dev/null | head -1 || true)
+
+          if [ -z "$SO_FILE" ]; then
+            echo "No compiled module found."
+            exit 1
+          fi
+
           MODULE_NAME=$(basename "$SO_FILE" | sed 's/\.cpython.*\.so$//;s/\.so$//')
 
           echo "Running module: $MODULE_NAME"
           echo "Shutdown after: $SHUTDOWN_AFTER_MINUTES minutes"
 
-          .venv/bin/python -c "import $MODULE_NAME; $MODULE_NAME.main()"
+          ls -lah bot.rp
+
+          python -c "import $MODULE_NAME; $MODULE_NAME.main()"
         continue-on-error: true
 
       - name: Checkpoint database
         if: always()
         run: |
           if [ -f data/donito_bot.sqlite3 ]; then
-            .venv/bin/python - <<'PY'
+            python - <<'PY'
           import sqlite3
 
           try:
@@ -345,7 +464,8 @@ jobs:
           git config user.name "donito-bot"
           git config user.email "bot@users.noreply.github.com"
 
-          git remote set-url origin "https://x-access-token:${PAT_TOKEN}@github.com/${{ github.repository }}.git"
+          git remote set-url origin \
+            "https://x-access-token:${PAT_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
 
           git fetch origin state --depth=1
 
