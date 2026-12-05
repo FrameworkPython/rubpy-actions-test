@@ -23,7 +23,7 @@ permissions:
 jobs:
 
   # ==========================================
-  # JOB 1
+  # JOB 1 - BUILD + INSTALL + RUN
   # ==========================================
 
   run_first:
@@ -56,15 +56,19 @@ jobs:
         with:
           python-version: '3.11'
 
-      - name: Install dependencies
+      - name: Create environment and install dependencies
         run: |
-          pip install --quiet --upgrade pip
+          set -e
+
+          python -m venv .venv
+
+          .venv/bin/pip install --quiet --upgrade pip
 
           if [ -f requirements.txt ]; then
-            pip install --quiet -r requirements.txt
+            .venv/bin/pip install --quiet -r requirements.txt
           fi
 
-          pip install --quiet cython
+          .venv/bin/pip install --quiet cython
 
       - name: Prepare session
         env:
@@ -88,45 +92,18 @@ jobs:
             exit 1
           fi
 
-      - name: Ensure executable
-        env:
-          PAT_TOKEN: ${{ secrets.PAT_TOKEN }}
+      - name: Compile Cython module
         run: |
           set -e
 
-          rm -f main.py
-
-          find_module_name() {
-            basename "$1" | sed 's/\.cpython.*\.so$//;s/\.so$//'
-          }
-
-          check_module_has_main() {
-            python -c "import $1; assert callable(getattr($1, 'main', None))" 2>/dev/null
-          }
-
-          SO_FILE=$(ls main*.so 2>/dev/null | head -1 || true)
-
-          if [ -n "$SO_FILE" ]; then
-            MODULE_NAME=$(find_module_name "$SO_FILE")
-
-            if check_module_has_main "$MODULE_NAME"; then
-              echo "Valid compiled module found: $SO_FILE"
-              exit 0
-            fi
-
-            echo "Invalid compiled module. Rebuilding."
-            rm -f "$SO_FILE"
-          fi
+          rm -f main.py main*.so main.c
 
           if [ ! -f main.pyx ]; then
-            echo "No valid .so and no main.pyx found."
+            echo "main.pyx not found."
             exit 1
           fi
 
-          echo "Compiling main.pyx..."
-
-          rm -f main*.so main.c
-          cythonize -i main.pyx
+          .venv/bin/cythonize -i main.pyx
 
           SO_FILE=$(ls main*.so 2>/dev/null | head -1 || true)
 
@@ -135,29 +112,21 @@ jobs:
             exit 1
           fi
 
-          MODULE_NAME=$(find_module_name "$SO_FILE")
+          MODULE_NAME=$(basename "$SO_FILE" | sed 's/\.cpython.*\.so$//;s/\.so$//')
 
-          if ! check_module_has_main "$MODULE_NAME"; then
-            echo "Compiled module does not contain main()."
-            exit 1
-          fi
+          .venv/bin/python -c "import $MODULE_NAME; assert callable(getattr($MODULE_NAME, 'main', None))"
 
           echo "Compilation successful: $SO_FILE"
 
-          git config user.name "donito-bot"
-          git config user.email "bot@users.noreply.github.com"
-
-          git add -f "$SO_FILE"
-          git rm --cached main.pyx 2>/dev/null || true
-
-          rm -f main.pyx main.c
-
-          git commit -m "compile: $SO_FILE ($(date -u +%FT%TZ))" || true
-
-          git remote set-url origin "https://x-access-token:${PAT_TOKEN}@github.com/${{ github.repository }}.git"
-
-          git pull --rebase origin "${GITHUB_REF_NAME}" || true
-          git push origin "HEAD:${GITHUB_REF_NAME}"
+      - name: Upload prepared runtime
+        uses: actions/upload-artifact@v4
+        with:
+          name: donito-runtime
+          path: |
+            .venv/
+            main*.so
+          if-no-files-found: error
+          retention-days: 1
 
       - name: Run bot
         env:
@@ -178,16 +147,14 @@ jobs:
           echo "Running module: $MODULE_NAME"
           echo "Shutdown after: $SHUTDOWN_AFTER_MINUTES minutes"
 
-          ls -lah bot.rp
-
-          python -c "import $MODULE_NAME; $MODULE_NAME.main()"
+          .venv/bin/python -c "import $MODULE_NAME; $MODULE_NAME.main()"
         continue-on-error: true
 
       - name: Checkpoint database
         if: always()
         run: |
           if [ -f data/donito_bot.sqlite3 ]; then
-            python - <<'PY'
+            .venv/bin/python - <<'PY'
           import sqlite3
 
           try:
@@ -242,12 +209,12 @@ jobs:
           fi
 
           git commit -m "state $(date -u +%FT%TZ)" || true
-          git push origin state --force
+          git push origin state
 
           echo "Database persisted successfully."
 
   # ==========================================
-  # JOB 2
+  # JOB 2 - RESTORE PREPARED RUNTIME + RUN
   # ==========================================
 
   run_second:
@@ -258,11 +225,24 @@ jobs:
 
     steps:
 
-      - name: Checkout latest code
+      - name: Checkout code
         uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Download prepared runtime
+        uses: actions/download-artifact@v4
+        with:
+          name: donito-runtime
+          path: .
 
       - name: Restore database
         run: |
+          set -e
+
           mkdir -p data
 
           git fetch origin state --depth=1
@@ -274,21 +254,6 @@ jobs:
           fi
 
           ls -lah data/ || true
-
-      - name: Setup Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: '3.11'
-
-      - name: Install dependencies
-        run: |
-          pip install --quiet --upgrade pip
-
-          if [ -f requirements.txt ]; then
-            pip install --quiet -r requirements.txt
-          fi
-
-          pip install --quiet cython
 
       - name: Prepare session
         env:
@@ -312,22 +277,22 @@ jobs:
             exit 1
           fi
 
-      - name: Ensure executable
+      - name: Verify prepared runtime
         run: |
           set -e
 
           SO_FILE=$(ls main*.so 2>/dev/null | head -1 || true)
 
-          if [ -z "$SO_FILE" ]; then
-            echo "No compiled module found in repository."
+          if [ -z "$SO_FILE" ] || [ ! -x .venv/bin/python ]; then
+            echo "Prepared runtime is incomplete."
             exit 1
           fi
 
           MODULE_NAME=$(basename "$SO_FILE" | sed 's/\.cpython.*\.so$//;s/\.so$//')
 
-          python -c "import $MODULE_NAME; assert callable(getattr($MODULE_NAME, 'main', None))"
+          .venv/bin/python -c "import $MODULE_NAME; assert callable(getattr($MODULE_NAME, 'main', None))"
 
-          echo "Using compiled module: $SO_FILE"
+          echo "Prepared runtime verified: $SO_FILE"
 
       - name: Run bot
         env:
@@ -337,27 +302,19 @@ jobs:
           set -e
 
           SO_FILE=$(ls main*.so 2>/dev/null | head -1 || true)
-
-          if [ -z "$SO_FILE" ]; then
-            echo "No compiled module found."
-            exit 1
-          fi
-
           MODULE_NAME=$(basename "$SO_FILE" | sed 's/\.cpython.*\.so$//;s/\.so$//')
 
           echo "Running module: $MODULE_NAME"
           echo "Shutdown after: $SHUTDOWN_AFTER_MINUTES minutes"
 
-          ls -lah bot.rp
-
-          python -c "import $MODULE_NAME; $MODULE_NAME.main()"
+          .venv/bin/python -c "import $MODULE_NAME; $MODULE_NAME.main()"
         continue-on-error: true
 
       - name: Checkpoint database
         if: always()
         run: |
           if [ -f data/donito_bot.sqlite3 ]; then
-            python - <<'PY'
+            .venv/bin/python - <<'PY'
           import sqlite3
 
           try:
@@ -407,6 +364,6 @@ jobs:
           fi
 
           git commit -m "state $(date -u +%FT%TZ)" || true
-          git push origin state --force
+          git push origin state
 
           echo "Database persisted successfully."
