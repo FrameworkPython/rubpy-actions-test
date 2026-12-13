@@ -140,13 +140,18 @@ jobs:
           git push origin HEAD:${{ github.ref_name }} || echo "⚠️ Push failed or nothing to push"
 
       - name: Check network to Rubika
+        env:
+          CLOUDFLARE_PROXY_URL: ${{ secrets.CLOUDFLARE_PROXY_URL }}
         run: |
           echo "=== DNS Resolution ==="
           nslookup getdcmess.iranlms.ir || echo "⚠️ DNS lookup failed"
           echo "=== HTTPS Connectivity ==="
-          curl -I --connect-timeout 10 https://getdcmess.iranlms.ir || echo "⚠️ HTTPS connection failed"
-          echo "=== Public IP ==="
-          curl -s --max-time 5 https://api.ipify.org || echo "unknown"
+          if [ -n "$CLOUDFLARE_PROXY_URL" ]; then
+            echo "Testing via Cloudflare Proxy: $CLOUDFLARE_PROXY_URL?target=https://getdcmess.iranlms.ir"
+            curl -I --connect-timeout 15 "${CLOUDFLARE_PROXY_URL}?target=https://getdcmess.iranlms.ir" || echo "⚠️ HTTPS connection failed via proxy"
+          else
+            curl -I --connect-timeout 10 https://getdcmess.iranlms.ir || echo "⚠️ Direct HTTPS connection failed"
+          fi
           echo ""
 
       - name: Run bot
@@ -154,6 +159,7 @@ jobs:
           RUBPY_SESSION: ${{ secrets.RUBPY_SESSION }}
           SHUTDOWN_AFTER_MINUTES: ${{ github.event.inputs.run_minutes || '290' }}
           PROFILE_MODE: ${{ github.event.inputs.profile_mode || 'false' }}
+          CLOUDFLARE_PROXY_URL: ${{ secrets.CLOUDFLARE_PROXY_URL }}
         run: |
           SO_FILE=$(ls main*.so 2>/dev/null | head -1 || true)
           if [ -z "$SO_FILE" ]; then
