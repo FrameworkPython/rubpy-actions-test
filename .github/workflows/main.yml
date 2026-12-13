@@ -159,6 +159,20 @@ jobs:
           curl -s https://api.ipify.org
           echo ""
 
+      - name: Debug - Test Rubika after WARP
+        run: |
+          echo "=== Test 1: DNS resolution ==="
+          nslookup getdcmess.iranlms.ir || echo "DNS FAILED"
+          echo ""
+          echo "=== Test 2: curl to getdcmess (via WARP) ==="
+          curl -v --connect-timeout 15 https://getdcmess.iranlms.ir 2>&1 | tail -30 || echo "CURL FAILED"
+          echo ""
+          echo "=== Test 3: direct IP ==="
+          curl -v --connect-timeout 15 --resolve getdcmess.iranlms.ir:443:5.106.6.45 https://getdcmess.iranlms.ir 2>&1 | tail -30 || echo "DIRECT IP FAILED"
+          echo ""
+          echo "=== Test 4: Test another site to ensure WARP works ==="
+          curl -s --max-time 10 https://api.ipify.org || echo "ipify FAILED"
+
       - name: Run bot
         env:
           RUBPY_SESSION: ${{ secrets.RUBPY_SESSION }}
