@@ -1,115 +1,73 @@
 
-name: Rubika Network Test
-
-on:
-  workflow_dispatch:
-
-permissions:
-  contents: read
-
-jobs:
-  test:
-    name: Test on ${{ matrix.runner }}
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 4
-
-    strategy:
-      fail-fast: false
-      max-parallel: 1
-      matrix:
-        runner:
-          - ubuntu-22.04
-          - ubuntu-24.04
-          - ubuntu-24.04-arm
-          - ubuntu-slim
-          - windows-2025
-
-    steps:
       - name: Network diagnostics
         shell: bash
         run: |
-          python - <<'PY' | tee network-test.txt
+          python - <<'PY'
           import socket
           import ssl
-          import os
           import platform
           import time
 
           HOST = "getdcmess.iranlms.ir"
           PORT = 443
 
-          print("=== RUNNER INFO ===")
-          print("OS:", platform.platform())
-          print("Architecture:", platform.machine())
-          print("Runner:", os.environ.get("RUNNER_NAME"))
-          print("Time:", time.strftime("%Y-%m-%d %H:%M:%S UTC", time.gmtime()))
+          print("=== RUNNER INFO ===", flush=True)
+          print("OS:", platform.platform(), flush=True)
+          print("Architecture:", platform.machine(), flush=True)
+          print("Time:", time.strftime("%Y-%m-%d %H:%M:%S UTC", time.gmtime()), flush=True)
 
-          print("\n=== DNS ===")
+          print("\n=== DNS ===", flush=True)
+
           try:
-              results = socket.getaddrinfo(
-                  HOST, PORT, type=socket.SOCK_STREAM
-              )
-              addresses = []
-              for item in results:
-                  ip = item[4][0]
-                  family = item[0]
-                  if (family, ip) not in addresses:
-                      addresses.append((family, ip))
+              results = socket.getaddrinfo(HOST, PORT, type=socket.SOCK_STREAM)
+              addresses = list(dict.fromkeys((item[0], item[4][0]) for item in results))
               for family, ip in addresses:
-                  print("IPv4" if family == socket.AF_INET else "IPv6", ip)
+                  print("IPv4" if family == socket.AF_INET else "IPv6", ip, flush=True)
           except Exception as e:
-              print("DNS_ERROR:", repr(e))
+              print("DNS_ERROR:", repr(e), flush=True)
               addresses = []
 
           for family, ip in addresses:
-              print(f"\n=== TCP {ip} ===")
+              address = (ip, PORT) if family == socket.AF_INET else (ip, PORT, 0, 0)
+
+              print(f"\n=== TCP {ip} ===", flush=True)
+
               try:
-                  address = (ip, PORT) if family == socket.AF_INET else (ip, PORT, 0, 0)
-                  s = socket.create_connection(address, timeout=8)
-                  print("TCP_CONNECTED")
-                  s.close()
+                  raw = socket.create_connection(address, timeout=8)
+                  print("TCP_CONNECTED", flush=True)
+                  raw.close()
               except Exception as e:
-                  print("TCP_FAILED:", repr(e))
+                  print("TCP_FAILED:", repr(e), flush=True)
                   continue
 
-              for version in (ssl.TLSVersion.TLSv1_2,):
-                  print(f"\n=== TLS {version.name} / {ip} ===")
-                  try:
-                      ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
-                      ctx.load_default_certs()
-                      ctx.minimum_version = version
-                      ctx.maximum_version = version
-                      ctx.set_alpn_protocols(["http/1.1"])
+              print(f"\n=== TLS 1.2 / {ip} ===", flush=True)
 
-                      raw = socket.create_connection(address, timeout=8)
-                      raw.settimeout(8)
+              try:
+                  ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+                  ctx.load_default_certs()
+                  ctx.minimum_version = ssl.TLSVersion.TLSv1_2
+                  ctx.maximum_version = ssl.TLSVersion.TLSv1_2
+                  ctx.set_alpn_protocols(["http/1.1"])
 
-                      with ctx.wrap_socket(raw, server_hostname=HOST) as tls:
-                          print("TLS_CONNECTED:", tls.version())
-                          print("CIPHER:", tls.cipher())
-                          print("ALPN:", tls.selected_alpn_protocol())
+                  raw = socket.create_connection(address, timeout=8)
+                  raw.settimeout(8)
 
-                          request = (
-                              f"GET / HTTP/1.1\r\n"
-                              f"Host: {HOST}\r\n"
-                              f"Connection: close\r\n"
-                              f"User-Agent: Network-Test/1.0\r\n\r\n"
-                          )
-                          tls.sendall(request.encode())
-                          response = tls.recv(1024)
-                          print("HTTP_RESPONSE:", repr(response[:500]))
+                  with ctx.wrap_socket(raw, server_hostname=HOST) as tls:
+                      print("TLS_CONNECTED:", tls.version(), flush=True)
+                      print("CIPHER:", tls.cipher(), flush=True)
 
-                  except Exception as e:
-                      print("TLS_OR_HTTP_FAILED:", repr(e))
+                      request = (
+                          f"GET / HTTP/1.1\r\n"
+                          f"Host: {HOST}\r\n"
+                          f"Connection: close\r\n\r\n"
+                      )
 
-          print("\n=== TEST FINISHED ===")
+                      tls.sendall(request.encode())
+                      response = tls.recv(1024)
+                      print("HTTP_RESPONSE:", repr(response[:500]), flush=True)
+
+              except Exception as e:
+                  print("TLS_OR_HTTP_FAILED:", repr(e), flush=True)
+
+          print("\n=== TEST FINISHED ===", flush=True)
           PY
-
-      - name: Upload diagnostics
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: network-test-${{ matrix.runner }}
-          path: network-test.txt
-          if-no-files-found: ignore
-          retention-days: 3
