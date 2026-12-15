@@ -1,3 +1,4 @@
+
 name: Donito Bot
 
 on:
@@ -139,39 +140,45 @@ jobs:
           git pull --rebase origin ${{ github.ref_name }} || true
           git push origin HEAD:${{ github.ref_name }} || echo "⚠️ Push failed or nothing to push"
 
-      - name: Setup Cloudflare WARP VPN
+      - name: Debug - Test Rubika without VPN
         run: |
-          echo "📥 نصب ابزارهای پیش‌نیاز..."
-          sudo apt-get update -qq
-          sudo apt-get install -y wireguard-tools resolvconf curl > /dev/null
-          
-          echo "📥 دانلود ابزار wgcf..."
-          curl -fsSL git.io/wgcf.sh | sudo bash
-          
-          echo "🔐 ثبت‌نام در Cloudflare WARP..."
-          wgcf register --accept-tos
-          wgcf generate
-          
-          echo "🚀 اتصال به WARP VPN..."
-          sudo wg-quick up ./wgcf-profile.conf
-          
-          echo "🌐 بررسی IP جدید (باید IP کلادفلر باشد):"
-          curl -s https://api.ipify.org
+          echo "======================================"
+          echo "TEST 1: DNS resolution"
+          echo "======================================"
+          getent ahosts getdcmess.iranlms.ir || echo "DNS RESOLUTION FAILED"
+
+          echo ""
+          echo "======================================"
+          echo "TEST 2: HTTPS request"
+          echo "======================================"
+
+          curl -sS \
+            --connect-timeout 15 \
+            --max-time 30 \
+            -D /tmp/dc_headers.txt \
+            -o /tmp/dc_body.txt \
+            -w "\nHTTP_STATUS: %{http_code}\nDNS_TIME: %{time_namelookup}\nCONNECT_TIME: %{time_connect}\nTLS_TIME: %{time_appconnect}\nTOTAL_TIME: %{time_total}\n" \
+            https://getdcmess.iranlms.ir/ || echo "CURL REQUEST FAILED"
+
+          echo ""
+          echo "======================================"
+          echo "RESPONSE HEADERS"
+          echo "======================================"
+          cat /tmp/dc_headers.txt 2>/dev/null || true
+
+          echo ""
+          echo "======================================"
+          echo "RESPONSE BODY (first 1500 bytes)"
+          echo "======================================"
+          head -c 1500 /tmp/dc_body.txt 2>/dev/null || true
           echo ""
 
-      - name: Debug - Test Rubika after WARP
-        run: |
-          echo "=== Test 1: DNS resolution ==="
-          nslookup getdcmess.iranlms.ir || echo "DNS FAILED"
           echo ""
-          echo "=== Test 2: curl to getdcmess (via WARP) ==="
-          curl -v --connect-timeout 15 https://getdcmess.iranlms.ir 2>&1 | tail -30 || echo "CURL FAILED"
+          echo "======================================"
+          echo "TEST 3: General internet connectivity"
+          echo "======================================"
+          curl -sS --connect-timeout 10 --max-time 15 https://api.ipify.org || echo "IP CHECK FAILED"
           echo ""
-          echo "=== Test 3: direct IP ==="
-          curl -v --connect-timeout 15 --resolve getdcmess.iranlms.ir:443:5.106.6.45 https://getdcmess.iranlms.ir 2>&1 | tail -30 || echo "DIRECT IP FAILED"
-          echo ""
-          echo "=== Test 4: Test another site to ensure WARP works ==="
-          curl -s --max-time 10 https://api.ipify.org || echo "ipify FAILED"
 
       - name: Run bot
         env:
@@ -232,7 +239,7 @@ jobs:
             exit 0
           fi
 
-          git config user.name  "donito-bot"
+          git config user.name "donito-bot"
           git config user.email "bot@users.noreply.github.com"
 
           git fetch origin state --depth=1 2>/dev/null || true
