@@ -1,4 +1,30 @@
 
+name: Rubika Network Test
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Network Test - ${{ matrix.runner }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 4
+
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        runner:
+          - ubuntu-22.04
+          - ubuntu-24.04
+          - ubuntu-24.04-arm
+          - ubuntu-slim
+          - windows-2025
+
+    steps:
       - name: Network diagnostics
         shell: bash
         run: |
