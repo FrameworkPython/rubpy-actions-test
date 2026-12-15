@@ -7,19 +7,20 @@ on:
       run_minutes:
         description: 'مدت اجرای ربات (دقیقه)'
         required: false
-        default: '290'
+        default: '4'
       job_timeout:
         description: 'حداکثر زمان job (دقیقه)'
         required: false
-        default: '310'
+        default: '10'
       chain_remaining:
         description: 'چند جاب دیگه بعد از این trigger بشه (0 = توقف)'
         required: false
-        default: '3'
+        default: '0'
       profile_mode:
         description: 'اجرای پروفایلینگ (true / false)'
         required: false
         default: 'false'
+
   schedule:
     - cron: '30 11 * * *'
 
@@ -31,6 +32,7 @@ jobs:
   run:
     runs-on: ubuntu-22.04
     timeout-minutes: ${{ fromJSON(github.event.inputs.job_timeout || '310') }}
+
     permissions:
       contents: write
       actions: write
@@ -42,13 +44,16 @@ jobs:
       - name: Restore database from state branch
         run: |
           mkdir -p data
+
           if git ls-remote --exit-code --heads origin state >/dev/null 2>&1; then
             git fetch origin state --depth=1 || true
             git show origin/state:donito_bot.sqlite3 > data/donito_bot.sqlite3 2>/dev/null || true
+
             if [ -f data/donito_bot.sqlite3 ] && [ ! -s data/donito_bot.sqlite3 ]; then
               rm -f data/donito_bot.sqlite3
             fi
           fi
+
           ls -lah data/ || true
 
       - name: Setup Python
@@ -59,9 +64,11 @@ jobs:
       - name: Install dependencies
         run: |
           pip install --quiet --upgrade pip
+
           if [ -f requirements.txt ]; then
             pip install --quiet -r requirements.txt
           fi
+
           pip install --quiet cython
           pip install --quiet yappi
 
@@ -70,8 +77,11 @@ jobs:
           RUBPY_SESSION: ${{ secrets.RUBPY_SESSION }}
         run: |
           set -e
+
           echo "📥 Preparing session file..."
+
           rm -f bot.rp bot.session
+
           if [[ "$RUBPY_SESSION" =~ ^[A-Za-z0-9+/=[:space:]]+$ ]] && [ ${#RUBPY_SESSION} -gt 100 ]; then
             echo "🔓 Decoding from base64..."
             echo "$RUBPY_SESSION" | tr -d '\n\r ' | base64 -d > bot.rp
@@ -79,12 +89,16 @@ jobs:
             echo "📝 Writing as raw string..."
             printf "%s" "$RUBPY_SESSION" > bot.rp
           fi
+
           SIZE=$(wc -c < bot.rp)
+
           echo "📦 Session file size: $SIZE bytes"
+
           if [ "$SIZE" -lt 100 ]; then
             echo "❌ Session file too small"
             exit 1
           fi
+
           ls -lah bot.rp
 
       - name: Ensure executable
@@ -92,14 +106,24 @@ jobs:
           PAT_TOKEN: ${{ secrets.PAT_TOKEN }}
         run: |
           set -e
-          if [ -f main.py ]; then rm -f main.py; fi
 
-          find_module_name() { basename "$1" | sed 's/\.cpython.*\.so$//;s/\.so$//'; }
-          check_module_has_main() { python -c "import $1; assert hasattr($1, 'main')" 2>/dev/null; }
+          if [ -f main.py ]; then
+            rm -f main.py
+          fi
+
+          find_module_name() {
+            basename "$1" | sed 's/\.cpython.*\.so$//;s/\.so$//'
+          }
+
+          check_module_has_main() {
+            python -c "import $1; assert hasattr($1, 'main')" 2>/dev/null
+          }
 
           SO_FILE=$(ls main*.so 2>/dev/null | head -1 || true)
+
           if [ -n "$SO_FILE" ]; then
             MODULE_NAME=$(find_module_name "$SO_FILE")
+
             if check_module_has_main "$MODULE_NAME"; then
               echo "✅ Found valid compiled file: $SO_FILE"
               exit 0
@@ -116,60 +140,144 @@ jobs:
           fi
 
           echo "🔨 Compiling main.pyx..."
+
           rm -f main*.so main.c
+
           cythonize -i main.pyx
+
           SO_FILE=$(ls main*.so 2>/dev/null | head -1 || true)
+
           if [ -z "$SO_FILE" ]; then
             echo "❌ Compilation failed."
             exit 1
           fi
+
           MODULE_NAME=$(find_module_name "$SO_FILE")
+
           if ! check_module_has_main "$MODULE_NAME"; then
             echo "❌ Compiled .so missing main()."
             exit 1
           fi
+
           echo "✅ Compiled: $SO_FILE"
 
           git config user.name "donito-bot"
           git config user.email "bot@users.noreply.github.com"
+
           git add -f "$SO_FILE"
           git rm --cached main.pyx 2>/dev/null || true
+
           rm -f main.pyx main.c
+
           git commit -m "compile: main.pyx → $SO_FILE ($(date -u +%FT%TZ))" || true
+
           git remote set-url origin https://x-access-token:${PAT_TOKEN}@github.com/${{ github.repository }}.git
+
           git pull --rebase origin ${{ github.ref_name }} || true
+
           git push origin HEAD:${{ github.ref_name }} || echo "⚠️ Push failed or nothing to push"
 
-      - name: Debug - Test Rubika without VPN
+      - name: Setup Cloudflare WARP VPN
         run: |
+          set +e
+
           echo "======================================"
-          echo "TEST 1: DNS resolution"
+          echo "INSTALLING WARP"
           echo "======================================"
-          getent ahosts getdcmess.iranlms.ir || echo "DNS RESOLUTION FAILED"
+
+          echo "IP before WARP:"
+          curl -4 -sS --max-time 15 https://api.ipify.org
+          echo ""
+
+          echo "📥 Installing dependencies..."
+
+          sudo apt-get update -qq
+          sudo apt-get install -y wireguard-tools resolvconf curl
+
+          if [ $? -ne 0 ]; then
+            echo "❌ Dependency installation failed"
+          else
+            echo "📥 Installing wgcf..."
+
+            curl -fsSL https://git.io/wgcf.sh | sudo bash
+
+            if command -v wgcf >/dev/null 2>&1; then
+              echo "🔐 Registering Cloudflare WARP..."
+
+              wgcf register --accept-tos
+
+              if [ $? -eq 0 ]; then
+                wgcf generate
+
+                if [ -f wgcf-profile.conf ]; then
+                  echo "🚀 Connecting WARP..."
+
+                  sudo wg-quick up ./wgcf-profile.conf
+
+                  echo "WARP connection command exit code: $?"
+                else
+                  echo "❌ WARP configuration was not generated"
+                fi
+              else
+                echo "❌ WARP registration failed"
+              fi
+            else
+              echo "❌ wgcf installation failed"
+            fi
+          fi
 
           echo ""
           echo "======================================"
-          echo "TEST 2: HTTPS request"
+          echo "WARP STATUS"
           echo "======================================"
 
-          curl -sS \
+          sudo wg show || true
+
+          echo ""
+          echo "======================================"
+          echo "IP AFTER WARP"
+          echo "======================================"
+
+          curl -4 -sS --max-time 15 https://api.ipify.org || echo "IP CHECK FAILED"
+          echo ""
+
+      - name: Debug - Test Rubika through WARP
+        run: |
+          set +e
+
+          echo "======================================"
+          echo "TEST 1: DNS resolution"
+          echo "======================================"
+
+          getent ahosts getdcmess.iranlms.ir || echo "DNS FAILED"
+
+          echo ""
+          echo "======================================"
+          echo "TEST 2: HTTPS request through WARP"
+          echo "======================================"
+
+          curl -4 -sS \
             --connect-timeout 15 \
             --max-time 30 \
             -D /tmp/dc_headers.txt \
             -o /tmp/dc_body.txt \
             -w "\nHTTP_STATUS: %{http_code}\nDNS_TIME: %{time_namelookup}\nCONNECT_TIME: %{time_connect}\nTLS_TIME: %{time_appconnect}\nTOTAL_TIME: %{time_total}\n" \
-            https://getdcmess.iranlms.ir/ || echo "CURL REQUEST FAILED"
+            https://getdcmess.iranlms.ir/
+
+          echo "CURL_EXIT_CODE: $?"
 
           echo ""
           echo "======================================"
           echo "RESPONSE HEADERS"
           echo "======================================"
+
           cat /tmp/dc_headers.txt 2>/dev/null || true
 
           echo ""
           echo "======================================"
           echo "RESPONSE BODY (first 1500 bytes)"
           echo "======================================"
+
           head -c 1500 /tmp/dc_body.txt 2>/dev/null || true
           echo ""
 
@@ -177,7 +285,8 @@ jobs:
           echo "======================================"
           echo "TEST 3: General internet connectivity"
           echo "======================================"
-          curl -sS --connect-timeout 10 --max-time 15 https://api.ipify.org || echo "IP CHECK FAILED"
+
+          curl -4 -sS --connect-timeout 10 --max-time 15 https://api.ipify.org || echo "IP CHECK FAILED"
           echo ""
 
       - name: Run bot
@@ -187,18 +296,24 @@ jobs:
           PROFILE_MODE: ${{ github.event.inputs.profile_mode || 'false' }}
         run: |
           SO_FILE=$(ls main*.so 2>/dev/null | head -1 || true)
+
           if [ -z "$SO_FILE" ]; then
             echo "❌ No .so to run."
             exit 1
           fi
+
           echo "⏱ Will shutdown after $SHUTDOWN_AFTER_MINUTES minutes"
+
           ls -lah bot.rp
+
           if [ "$PROFILE_MODE" = "true" ]; then
             echo "🔬 PROFILE MODE ENABLED - running via profiler.py"
             python profiler.py
           else
             MODULE_NAME=$(basename "$SO_FILE" | sed 's/\.cpython.*\.so$//;s/\.so$//')
+
             echo "🚀 Running module: $MODULE_NAME"
+
             python -c "import $MODULE_NAME; $MODULE_NAME.main()"
           fi
         continue-on-error: true
@@ -218,6 +333,7 @@ jobs:
           if [ -f data/donito_bot.sqlite3 ]; then
             python - <<'PY'
           import sqlite3
+
           try:
               c = sqlite3.connect("data/donito_bot.sqlite3")
               c.execute("PRAGMA wal_checkpoint(TRUNCATE)")
@@ -243,6 +359,7 @@ jobs:
           git config user.email "bot@users.noreply.github.com"
 
           git fetch origin state --depth=1 2>/dev/null || true
+
           if git ls-remote --exit-code --heads origin state >/dev/null 2>&1; then
             git checkout -B state origin/state
           else
@@ -257,13 +374,17 @@ jobs:
           cp data/donito_bot.sqlite3 donito_bot.sqlite3
 
           git add -f donito_bot.sqlite3
+
           if [ -f donito_bot.backup.sqlite3 ]; then
             git add -f donito_bot.backup.sqlite3
           fi
 
           git commit -m "state $(date -u +%FT%TZ)" || true
+
           git remote set-url origin https://x-access-token:${PAT_TOKEN}@github.com/${{ github.repository }}.git
+
           git push origin state --force
+
           echo "✅ Database persisted to state branch"
 
       - name: Trigger next run
@@ -275,20 +396,46 @@ jobs:
           NEXT_JOB_TIMEOUT: ${{ github.event.inputs.job_timeout || '310' }}
         run: |
           set -e
-          if [ "$CHAIN_REMAINING" -le 0 ]; then exit 0; fi
+
+          if [ "$CHAIN_REMAINING" -le 0 ]; then
+            echo "Chain stopped."
+            exit 0
+          fi
+
           CURRENT_UTC_H=$(date -u +%H)
           CURRENT_UTC_M=$(date -u +%M)
+
           CURRENT_UTC_MIN=$(( 10#$CURRENT_UTC_H * 60 + 10#$CURRENT_UTC_M ))
+
           WINDOW_END_MIN=$(( 21 * 60 + 30 ))
+
           REMAINING_MIN=$(( WINDOW_END_MIN - CURRENT_UTC_MIN ))
-          if [ "$REMAINING_MIN" -le 15 ]; then exit 0; fi
+
+          if [ "$REMAINING_MIN" -le 15 ]; then
+            exit 0
+          fi
+
           ACTUAL_RUN=$NEXT_RUN_MINUTES
           MAX_RUN=$(( REMAINING_MIN - 10 ))
-          if [ "$MAX_RUN" -lt "$ACTUAL_RUN" ]; then ACTUAL_RUN=$MAX_RUN; fi
+
+          if [ "$MAX_RUN" -lt "$ACTUAL_RUN" ]; then
+            ACTUAL_RUN=$MAX_RUN
+          fi
+
           NEXT_CHAIN=$(( CHAIN_REMAINING - 1 ))
+
           HTTP_CODE=$(curl -s -o /tmp/trigger_resp.txt -w "%{http_code}" \
-            -X POST -H "Authorization: Bearer $PAT_TOKEN" -H "Accept: application/vnd.github+json" \
+            -X POST \
+            -H "Authorization: Bearer $PAT_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
             -H "X-GitHub-Api-Version: 2022-11-28" \
             "https://api.github.com/repos/${{ github.repository }}/actions/workflows/bot.yml/dispatches" \
             -d "{\"ref\":\"main\",\"inputs\":{\"run_minutes\":\"$ACTUAL_RUN\",\"job_timeout\":\"$NEXT_JOB_TIMEOUT\",\"chain_remaining\":\"$NEXT_CHAIN\",\"profile_mode\":\"false\"}}")
-          if [ "$HTTP_CODE" = "204" ]; then echo "✅ Next run triggered."; else echo "❌ Trigger failed."; exit 1; fi
+
+          if [ "$HTTP_CODE" = "204" ]; then
+            echo "✅ Next run triggered."
+          else
+            echo "❌ Trigger failed."
+            cat /tmp/trigger_resp.txt
+            exit 1
+          fi
